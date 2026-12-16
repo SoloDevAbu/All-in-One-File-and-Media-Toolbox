@@ -1,0 +1,301 @@
+use crate::files::{decode, inspect, validate};
+use anyhow::{bail, ensure, Context, Result};
+use image::{DynamicImage, ImageFormat};
+use serde::{Deserialize, Serialize};
+use sha2::Digest;
+use std::{
+    fs::{self, File},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+};
+use tempfile::NamedTempFile;
+
+#[derive(Deserialize, Serialize, Debug, Clone, Copy)]
+pub enum Algorithm {
+    #[serde(rename = "MD5")]
+    Md5,
+    #[serde(rename = "SHA-1")]
+    Sha1,
+    #[serde(rename = "SHA-256")]
+    Sha256,
+}
+#[derive(Deserialize, Serialize, Debug, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Jpg,
+    Png,
+    Webp,
+}
+#[derive(Deserialize, Serialize, Debug, Clone, Copy)]
+#[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Operation {
+    Info,
+    Checksum { algorithm: Algorithm },
+    Convert { format: Format },
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Options {
+    pub operation: Operation,
+    pub directory: Option<PathBuf>,
+    pub suffix: String,
+    pub overwrite: bool,
+    pub report: bool,
+}
+impl Options {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.suffix.len() <= 32
+                && self
+                    .suffix
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)),
+            "Use up to 32 letters, digits, hyphens or underscores"
+        );
+        if let Some(dir) = &self.directory {
+            validate(dir, true)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub struct Task {
+    pub source: PathBuf,
+    pub options: Options,
+    pub protected: Arc<Vec<PathBuf>>,
+}
+#[derive(Default, Serialize, Clone, Debug)]
+pub struct Output {
+    pub value: String,
+    pub path: Option<PathBuf>,
+}
+
+pub struct JobContext<'a> {
+    pub cancel: &'a AtomicBool,
+    pub progress: &'a dyn Fn(u8),
+}
+impl JobContext<'_> {
+    fn step(&self, percent: u8) -> Result<()> {
+        ensure!(!self.cancel.load(Ordering::Acquire), "Cancelled");
+        (self.progress)(percent);
+        Ok(())
+    }
+}
+
+// Adapters write only to a staging file. The engine owns publication and cleanup.
+pub trait Processor: Sync {
+    fn run(&self, source: &Path, ctx: &JobContext, stage: Option<&mut File>) -> Result<String>;
+    fn extension(&self) -> Option<&'static str> {
+        None
+    }
+}
+struct Information;
+struct Checksum(Algorithm);
+struct Convert(Format);
+
+pub fn registry(operation: Operation) -> Box<dyn Processor> {
+    match operation {
+        Operation::Info => Box::new(Information),
+        Operation::Checksum { algorithm } => Box::new(Checksum(algorithm)),
+        Operation::Convert { format } => Box::new(Convert(format)),
+    }
+}
+impl Processor for Information {
+    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut File>) -> Result<String> {
+        ctx.step(25)?;
+        Ok(serde_json::to_string_pretty(&inspect(path)?)?)
+    }
+}
+
+fn digest<D: Digest>(path: &Path, ctx: &JobContext) -> Result<String> {
+    let mut hash = D::new();
+    let mut file = File::open(path)?;
+    let meta = file.metadata()?;
+    let mut buffer = vec![0; 256 * 1024];
+    let mut read = 0u64;
+    let mut percent = 0;
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        read += n as u64;
+        ensure!(read <= meta.len(), "File changed during hashing");
+        hash.update(&buffer[..n]);
+        let next = (read as u128 * 95 / meta.len() as u128) as u8;
+        if next != percent || ctx.cancel.load(Ordering::Acquire) {
+            ctx.step(next)?;
+            percent = next;
+        }
+    }
+    ensure!(
+        read == meta.len() && file.metadata()?.modified().ok() == meta.modified().ok(),
+        "File changed during hashing"
+    );
+    use std::fmt::Write as _;
+    let mut hex = String::new();
+    for byte in hash.finalize() {
+        write!(hex, "{byte:02x}")?;
+    }
+    Ok(hex)
+}
+impl Processor for Checksum {
+    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut File>) -> Result<String> {
+        match self.0 {
+            Algorithm::Md5 => digest::<md5::Md5>(path, ctx),
+            Algorithm::Sha1 => digest::<sha1::Sha1>(path, ctx),
+            Algorithm::Sha256 => digest::<sha2::Sha256>(path, ctx),
+        }
+    }
+}
+
+impl Processor for Convert {
+    fn extension(&self) -> Option<&'static str> {
+        Some(match self.0 {
+            Format::Jpg => "jpg",
+            Format::Png => "png",
+            Format::Webp => "webp",
+        })
+    }
+    fn run(&self, path: &Path, ctx: &JobContext, stage: Option<&mut File>) -> Result<String> {
+        ctx.step(10)?;
+        let img = decode(path)?;
+        ctx.step(55)?;
+        let out = stage.context("Missing output")?;
+        let summary = format!("{} × {} px", img.width(), img.height());
+        match self.0 {
+            Format::Png => img.write_to(out, ImageFormat::Png)?,
+            Format::Webp => {
+                DynamicImage::ImageRgba8(img.into_rgba8()).write_to(out, ImageFormat::WebP)?
+            }
+            Format::Jpg => {
+                let mut rgb = image::RgbImage::new(img.width(), img.height());
+                for (dst, src) in rgb.pixels_mut().zip(img.into_rgba8().pixels()) {
+                    let alpha = src[3] as u16;
+                    for i in 0..3 {
+                        dst[i] = ((src[i] as u16 * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
+                    }
+                }
+                image::codecs::jpeg::JpegEncoder::new_with_quality(out, 90).encode_image(&rgb)?;
+            }
+        }
+        Ok(summary)
+    }
+}
+
+fn publish(task: &Task, dir: &Path, ext: &str, mut stage: NamedTempFile) -> Result<PathBuf> {
+    let stem = task
+        .source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .context("Invalid filename")?;
+    let base = format!("{}{}", stem, task.options.suffix);
+    for n in 0..10000 {
+        let name = if n == 0 {
+            format!("{base}.{ext}")
+        } else {
+            format!("{base} ({n}).{ext}")
+        };
+        let target = dir.join(name);
+        if task.options.overwrite && n == 0 && target.try_exists()? {
+            let meta = fs::symlink_metadata(&target)?;
+            ensure!(meta.is_file(), "Output is not a regular file");
+            if task
+                .protected
+                .iter()
+                .chain(std::iter::once(&task.source))
+                .any(|p| same_file::is_same_file(p, &target).unwrap_or(true))
+            {
+                continue;
+            }
+            stage.persist(&target)?;
+            return Ok(target);
+        }
+        match stage.persist_noclobber(&target) {
+            Ok(_) => return Ok(target),
+            Err(err) if err.error.kind() == std::io::ErrorKind::AlreadyExists => stage = err.file,
+            Err(err) => return Err(err.error.into()),
+        }
+    }
+    bail!("Too many files with this name")
+}
+
+pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
+    ctx.step(1)?;
+    validate(&task.source, false)?;
+    task.options.validate()?;
+    let tool = registry(task.options.operation);
+    let dir = task
+        .options
+        .directory
+        .as_deref()
+        .unwrap_or(task.source.parent().context("Invalid input")?);
+    let ext = tool.extension().or({
+        if task.options.report {
+            Some(match task.options.operation {
+                Operation::Info => "info.json",
+                _ => "checksum.txt",
+            })
+        } else {
+            None
+        }
+    });
+    let mut stage = ext
+        .map(|_| NamedTempFile::new_in(dir))
+        .transpose()
+        .context("Cannot create output in this folder")?;
+    let value = tool.run(&task.source, ctx, stage.as_mut().map(|t| t.as_file_mut()))?;
+    ctx.step(96)?;
+    let path = if let (Some(mut file), Some(ext)) = (stage, ext) {
+        if tool.extension().is_none() {
+            writeln!(file, "{value}")?;
+        }
+        file.as_file().sync_all()?;
+        ctx.step(99)?;
+        Some(publish(task, dir, ext, file)?)
+    } else {
+        None
+    };
+    Ok(Output { value, path })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_unknown_operations_and_formats() {
+        for input in [
+            r#"{"tool":"shell"}"#,
+            r#"{"tool":"convert","format":"exe"}"#,
+            r#"{"tool":"checksum","algorithm":"invalid"}"#,
+        ] {
+            assert!(serde_json::from_str::<Operation>(input).is_err());
+        }
+    }
+    #[test]
+    fn rejects_unsafe_suffixes() {
+        let mut opts = Options {
+            operation: Operation::Info,
+            directory: None,
+            suffix: String::new(),
+            overwrite: false,
+            report: false,
+        };
+        for suffix in [
+            "../test",
+            "a\\b",
+            ":stream",
+            " ",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ] {
+            opts.suffix = suffix.to_string();
+            assert!(opts.validate().is_err());
+        }
+    }
+}

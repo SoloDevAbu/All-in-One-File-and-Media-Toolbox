@@ -1,6 +1,6 @@
 # Development instructions
 
-- Work in the existing checkout. Keep this a setup-only placeholder until the user approves feature work.
+- Work in the existing checkout. Phase 1 includes file information, checksums and image conversion. Keep other tools inactive until approved.
 - Read README.md for platform prerequisites. In Codex Cloud run `source scripts/cloud-env.sh` from the root. Run `bash scripts/cloud-install.sh` first on a fresh machine.
 - Use pnpm and Cargo with both lockfiles. Keep app resources local. Avoid telemetry, network APIs, remote fonts and CDN assets. Use scoped Tauri capabilities only as needed.
 - Run `pnpm test`, `pnpm build`, then `pnpm test:e2e`. Inspect test-results and playwright-report for UI changes. For interactive development use port 3000.
