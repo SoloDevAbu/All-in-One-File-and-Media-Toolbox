@@ -86,7 +86,7 @@ aside {
   flex-direction: column;
   border-right: 1px solid var(--line);
   background: var(--surface);
-  transition: width 0.22s;
+
   overflow: hidden;
 }
 .brand,
@@ -647,6 +647,11 @@ input[type="checkbox"] {
 }
 .link svg {
   width: 15px;
+}
+.jobsList {
+  max-height: max(220px, calc(100dvh - 238px));
+  overflow: auto;
+  overflow-anchor: none;
 }
 .fileList {
   max-height: 34vh;

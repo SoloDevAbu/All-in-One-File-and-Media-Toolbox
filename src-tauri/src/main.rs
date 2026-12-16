@@ -1,11 +1,16 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(not(debug_assertions), not(feature = "native-smoke")),
+    windows_subsystem = "windows"
+)]
 use media_toolbox::{
-    files::{self, Info, MAX_BATCH},
+    files::{self, MAX_BATCH},
     processing::{Options, Task},
     queue::Queue,
 };
 use rfd::AsyncFileDialog;
-use serde::Serialize;
+mod discovery;
+mod updates;
+use discovery::{Discovery, Selection};
 use std::{
     collections::HashSet,
     fs,
@@ -13,9 +18,12 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WindowEvent};
+use updates::Updates;
 
 struct Workspace {
     inputs: Mutex<HashSet<PathBuf>>,
+    discovery: Mutex<Discovery>,
+    updates: Arc<Mutex<Updates>>,
     directory: Mutex<Option<PathBuf>>,
     config: PathBuf,
     queue: Arc<Queue>,
@@ -23,59 +31,22 @@ struct Workspace {
     fixture: tempfile::TempDir,
 }
 
-#[derive(Clone, Serialize)]
-struct Selection {
-    files: Vec<Info>,
-    errors: Vec<String>,
-}
-
-fn admit(state: &Workspace, paths: Vec<PathBuf>) -> Selection {
-    let mut selection = Selection {
-        files: vec![],
-        errors: vec![],
-    };
-    if paths.len() > MAX_BATCH {
-        selection
-            .errors
-            .push("Select at most 100 files at once".into());
-        return selection;
-    }
-    for path in paths {
-        match files::selected(&path, false).and_then(|path| files::inspect(&path)) {
-            Ok(info) => {
-                state.inputs.lock().unwrap().insert(info.path.clone());
-                selection.files.push(info);
-            }
-            Err(err) => selection.errors.push(format!(
-                "{}: {}",
-                path.file_name().unwrap_or_default().to_string_lossy(),
-                err
-            )),
-        }
-    }
-    selection
-}
-
 #[tauri::command]
-async fn choose_inputs(app: AppHandle, folder: bool) -> Result<Selection, String> {
-    let paths = if folder {
+async fn choose_inputs(app: AppHandle, folder: bool) -> Result<bool, String> {
+    if folder {
         let Some(dir) = AsyncFileDialog::new().pick_folder().await else {
-            return Ok(admit(&app.state(), vec![]));
+            return Ok(false);
         };
-        let mut files = vec![];
-        for item in fs::read_dir(dir.path()).map_err(|e| e.to_string())? {
-            let item = item.map_err(|e| e.to_string())?;
-            if item.file_type().map_err(|e| e.to_string())?.is_file() {
-                files.push(item.path());
-            }
-            if files.len() > MAX_BATCH {
-                return Err("Folder exceeds 100 files. Select a smaller batch.".into());
-            }
-        }
-        if files.is_empty() {
-            return Err("No regular files in this folder".into());
-        }
-        files
+        let path = dir.path().to_owned();
+        tauri::async_runtime::spawn_blocking(move || {
+            app.state::<Workspace>()
+                .discovery
+                .lock()
+                .unwrap()
+                .folder(path)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
     } else {
         #[cfg(not(feature = "native-smoke"))]
         let files = AsyncFileDialog::new()
@@ -84,14 +55,61 @@ async fn choose_inputs(app: AppHandle, folder: bool) -> Result<Selection, String
             .unwrap_or_default()
             .iter()
             .map(|f| f.path().to_owned())
-            .collect();
+            .collect::<Vec<_>>();
         #[cfg(feature = "native-smoke")]
-        let files = vec![app.state::<Workspace>().fixture.path().join("sample.png")];
-        files
-    };
-    tauri::async_runtime::spawn_blocking(move || admit(&app.state(), paths))
-        .await
-        .map_err(|e| e.to_string())
+        let files = if let Some(root) = std::env::var_os("TOOLBOX_BENCH") {
+            app.state::<Workspace>()
+                .discovery
+                .lock()
+                .unwrap()
+                .folder(root.into())?;
+            return Ok(true);
+        } else {
+            vec![app.state::<Workspace>().fixture.path().join("sample.png")]
+        };
+        if files.is_empty() {
+            return Ok(false);
+        }
+        app.state::<Workspace>()
+            .discovery
+            .lock()
+            .unwrap()
+            .files(files)?;
+    }
+    Ok(true)
+}
+
+#[tauri::command]
+async fn read_inputs(app: AppHandle) -> Result<Selection, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Workspace>();
+        let result = state.discovery.lock().unwrap().read(&state.inputs);
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn release_inputs(app: AppHandle, path: Option<PathBuf>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Workspace>();
+        let mut discovery = state.discovery.lock().unwrap();
+        let mut inputs = state.inputs.lock().unwrap();
+        if let Some(path) = path {
+            inputs.remove(&path);
+        } else {
+            *discovery = Discovery::default();
+            *inputs = HashSet::new();
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn read_jobs(state: State<Workspace>) -> updates::Page {
+    state.updates.lock().unwrap().drain()
 }
 
 #[tauri::command]
@@ -156,9 +174,10 @@ async fn submit(
     state: State<'_, Workspace>,
     paths: Vec<PathBuf>,
     options: Options,
+    retry_id: Option<u64>,
 ) -> Result<(), String> {
     if paths.is_empty() || paths.len() > MAX_BATCH {
-        return Err("Choose between 1 and 100 files".into());
+        return Err("Choose between 1 and 16,384 files".into());
     }
     if options.directory.is_some() && options.directory != *state.directory.lock().unwrap() {
         return Err("Select the output folder again".into());
@@ -168,10 +187,26 @@ async fn submit(
     }
     options.validate().map_err(|e| e.to_string())?;
     let inputs = state.inputs.lock().unwrap();
-    if paths.iter().any(|p| !inputs.contains(p)) {
+    let updates = state.updates.lock().unwrap();
+    let retry = paths.len() == 1
+        && !options.overwrite
+        && retry_id.is_some_and(|id| updates.can_retry(id, &paths[0]));
+    if !retry && paths.iter().any(|p| !inputs.contains(p)) {
         return Err("Reselect the input files".into());
     }
-    let protected: Arc<Vec<PathBuf>> = Arc::new(inputs.iter().cloned().collect());
+    if updates.len() > MAX_BATCH {
+        return Err("Wait for the queue to catch up before submitting more files".into());
+    }
+    drop(updates);
+    // Only a single overwrite may retain the full protected selection.
+    if options.overwrite && state.queue.busy() {
+        return Err("Wait for the current jobs before submitting an overwrite".into());
+    }
+    let protected: Arc<Vec<PathBuf>> = if options.overwrite {
+        Arc::new(inputs.iter().cloned().collect())
+    } else {
+        Arc::default()
+    };
     let tasks = paths
         .into_iter()
         .map(|source| Task {
@@ -181,6 +216,12 @@ async fn submit(
         })
         .collect();
     state.queue.enqueue(tasks).map_err(|e| e.to_string())
+}
+
+#[cfg(feature = "native-smoke")]
+#[tauri::command]
+fn measure(sample: serde_json::Value) {
+    println!("PERF {sample}");
 }
 
 #[cfg(feature = "native-smoke")]
@@ -208,18 +249,23 @@ fn main() {
                 folder
             };
             let handle = app.handle().clone();
+            let updates = Arc::new(Mutex::new(Updates::default()));
+            let buffer = updates.clone();
             let queue = Queue::new(move |job| {
-                if job.status != "Running" {
+                if job.status == "Failed" {
                     let event = serde_json::json!({
-                        "job":job.id,
-                        "operation":job.options.operation,
-                        "status":job.status
+                        "job": job.id, "operation":job.options.operation, "status":job.status
                     });
                     eprintln!("{event}");
                 }
-                let _ = handle.emit("job", job);
+                let wake = buffer.lock().unwrap().push(job);
+                if wake {
+                    let _ = handle.emit("jobs-ready", ());
+                }
             });
             app.manage(Workspace {
+                updates,
+                discovery: Mutex::default(),
                 inputs: Mutex::default(),
                 directory: Mutex::new(directory),
                 config,
@@ -241,11 +287,13 @@ fn main() {
                     let _ = window.emit("dragging", matches!(drag, DragDropEvent::Enter { .. }));
                 }
                 if let DragDropEvent::Drop { paths, .. } = drag {
-                    let app = window.app_handle().clone();
-                    let paths = paths.clone();
-                    tauri::async_runtime::spawn_blocking(move || {
-                        let _ = app.emit("selection", admit(&app.state(), paths));
-                    });
+                    let result = window
+                        .state::<Workspace>()
+                        .discovery
+                        .try_lock()
+                        .map_err(|_| "Finish the current selection first".to_string())
+                        .and_then(|mut discovery| discovery.files(paths.clone()));
+                    let _ = window.emit("selection", result.err());
                 }
             }
         });
@@ -253,22 +301,35 @@ fn main() {
     let builder = builder
         .invoke_handler(tauri::generate_handler![
             choose_inputs,
+            read_inputs,
+            release_inputs,
+            read_jobs,
             preview,
             choose_output,
             output_directory,
             submit,
             cancel,
             configure,
+            measure,
             finish_smoke
         ])
         .on_page_load(|window, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
-                window.eval(include_str!("../../tests/native.js")).unwrap();
+                if std::env::var_os("TOOLBOX_BENCH").is_some() {
+                    window
+                        .eval(include_str!("../../tests/performance.js"))
+                        .unwrap();
+                } else {
+                    window.eval(include_str!("../../tests/native.js")).unwrap();
+                }
             }
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         choose_inputs,
+        read_inputs,
+        release_inputs,
+        read_jobs,
         preview,
         choose_output,
         output_directory,

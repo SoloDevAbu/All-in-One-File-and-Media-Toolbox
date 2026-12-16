@@ -6,3 +6,10 @@
 - Run `pnpm test`, `pnpm build`, then `pnpm test:e2e`. Inspect test-results and playwright-report for UI changes. For interactive development use port 3000.
 - Run the README Rust checks and rebuild the native smoke binary before testing the desktop bridge. In Cloud use `bash scripts/cloud-display.sh node scripts/native.mjs` with user namespace support. Keep native-smoke out of release builds.
 - Use `gh run list` and `gh run view RUN_ID --log-failed` for CI diagnosis. Verify the run's commit and architecture before reporting results. Never commit generated reports, binaries or credentials.
+
+## Permanent performance requirements
+
+- Read PERFORMANCE.md before changing processing, dependencies, UI or packaging. Preserve the budgets, measured platform references and PR and weekly checks in every phase. Report missed targets and regressions explicitly. Never loosen thresholds or replace measurements merely to pass CI.
+- Keep heavy work in Rust with bounded memory, queues and concurrency. Stream large inputs. Limit IPC to paged metadata, small thumbnails and coalesced status. Virtualize large views. Avoid timers when idle and nested worker pools.
+- Every new tool must extend the release workload suite with representative small and worst-case inputs, throughput, memory, cancellation, cleanup and repeated-run checks. Include native interactions during work and document cost, limits and licenses.
+- Run both light and full checks for pipeline changes. Compare before and after on matching hosts, include the full app process tree and record the build, runner, sample window and limitations. Keep native-smoke instrumentation out of shipped packages.

@@ -1,15 +1,15 @@
 use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+use image::{DynamicImage, ImageDecoder, ImageFormat, Limits};
 use serde::Serialize;
 use std::{
     fs::{self, File},
-    io::{Cursor, Read},
+    io::{BufReader, Cursor, Read, Seek},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
 
-pub const MAX_BATCH: usize = 100;
+pub const MAX_BATCH: usize = 16_384;
 const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 
 pub fn validate(path: &Path, directory: bool) -> Result<()> {
@@ -41,6 +41,16 @@ pub fn validate(path: &Path, directory: bool) -> Result<()> {
 pub fn selected(path: &Path, directory: bool) -> Result<PathBuf> {
     ensure!(!path.is_symlink(), "Symbolic links are unsupported");
     let canonical = path.canonicalize()?;
+    let meta = canonical.metadata()?;
+    ensure!(
+        if directory {
+            meta.is_dir()
+        } else {
+            meta.is_file()
+        },
+        "Choose regular files or directories"
+    );
+    #[cfg(windows)]
     validate(&canonical, directory)?;
     ensure!(
         canonical.to_str().is_some(),
@@ -63,6 +73,10 @@ pub struct Info {
 
 pub fn inspect(path: &Path) -> Result<Info> {
     validate(path, false)?;
+    inspect_selected(path)
+}
+
+pub fn inspect_selected(path: &Path) -> Result<Info> {
     let mut file = File::open(path)?;
     let meta = file.metadata()?;
     let mut bytes = Vec::new();
@@ -87,12 +101,10 @@ pub fn inspect(path: &Path) -> Result<Info> {
             .unwrap_or_else(|| "Unknown".into()),
     };
     let dimensions = if image && meta.len() <= IMAGE_BYTES {
-        ImageReader::with_format(
-            std::io::BufReader::new(File::open(path)?),
-            detected.unwrap(),
-        )
-        .into_dimensions()
-        .ok()
+        file.rewind()?;
+        imagesize::reader_size(BufReader::new(file))
+            .ok()
+            .map(|size| (size.width as u32, size.height as u32))
     } else {
         None
     };
@@ -123,34 +135,36 @@ pub fn decode(path: &Path) -> Result<DynamicImage> {
         file.metadata()?.len() <= IMAGE_BYTES,
         "Image exceeds 64 MiB"
     );
-    let mut bytes = Vec::new();
-    file.take(IMAGE_BYTES + 1).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= IMAGE_BYTES, "Image exceeds 64 MiB");
-    let format = image::guess_format(&bytes).context("Unrecognized image header")?;
-    let input = Cursor::new(&bytes);
-    match format {
-        ImageFormat::Png => ensure!(
-            !image::codecs::png::PngDecoder::new(input)?.is_apng()?,
-            "Animated PNG is unsupported"
-        ),
-        ImageFormat::WebP => ensure!(
-            !image::codecs::webp::WebPDecoder::new(input)?.has_animation(),
-            "Animated WebP is unsupported"
-        ),
-        ImageFormat::Jpeg => (),
-        _ => bail!("Choose a JPG, PNG or WebP image"),
-    }
-    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut reader = BufReader::with_capacity(64 * 1024, file);
+    let mut header = [0; 12];
+    reader
+        .read_exact(&mut header)
+        .context("Truncated image header")?;
+    reader.rewind()?;
     let mut limits = Limits::default();
-    limits.max_alloc = Some(160 * 1024 * 1024);
+    limits.max_alloc = Some(320 * 1024 * 1024);
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder()?;
+    let mut decoder: Box<dyn ImageDecoder> =
+        match image::guess_format(&header).context("Unrecognized image header")? {
+            ImageFormat::Png => {
+                let decoder = image::codecs::png::PngDecoder::with_limits(reader, limits.clone())?;
+                ensure!(!decoder.is_apng()?, "Animated PNG is unsupported");
+                Box::new(decoder)
+            }
+            ImageFormat::WebP => {
+                let decoder = image::codecs::webp::WebPDecoder::new(reader)?;
+                ensure!(!decoder.has_animation(), "Animated WebP is unsupported");
+                Box::new(decoder)
+            }
+            ImageFormat::Jpeg => Box::new(image::codecs::jpeg::JpegDecoder::new(reader)?),
+            _ => bail!("Choose a JPG, PNG or WebP image"),
+        };
+    decoder.set_limits(limits)?;
     let (w, h) = decoder.dimensions();
     ensure!(
-        w as u64 * h as u64 <= 20_000_000,
-        "Image exceeds 20 megapixels"
+        w as u64 * h as u64 <= 36_000_000,
+        "Image exceeds 36 megapixels"
     );
     let orientation = decoder.orientation()?;
     let mut decoded = DynamicImage::from_decoder(decoder)?;

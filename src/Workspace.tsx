@@ -1,29 +1,22 @@
-import { useEffect, useState } from "react"
-import { invoke } from "@tauri-apps/api/core"
+import { useEffect, useState, useRef, useMemo } from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { preview } from "./previews"
 import {
-  ArrowRight,
-  Check,
-  Copy,
   File,
   FolderOpen,
   Image,
   Music,
   Plus,
-  RotateCcw,
   Upload,
   Video,
   X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { tools, type Tool } from "./catalog"
 import {
   desktop,
-  active,
   size,
-  fileName,
   displayPath,
   type Info,
-  type Job,
   type Settings,
   themes,
 } from "./model"
@@ -88,15 +81,8 @@ function Thumbnail({ file }: { file: Info }) {
       file.size > 64 * 1024 * 1024
     )
       return
-    let live = true
-    invoke<string>("preview", { path: file.path })
-      .then((url) => {
-        if (live) setImage(url)
-      })
-      .catch(() => setImage(""))
-    return () => {
-      live = false
-    }
+    setImage("")
+    return preview(file, setImage)
   }, [file])
   return image ? <img src={image} alt={file.name} /> : <File />
 }
@@ -111,7 +97,14 @@ export function FilesPanel({
   remove: (path?: string) => void
   pick: (folder: boolean) => void
 }) {
-  const selected = files.filter((f) => f.selected)
+  const selected = useMemo(() => files.filter((f) => f.selected), [files])
+  const scroll = useRef<HTMLDivElement>(null)
+  const rows = useVirtualizer({
+    count: files.length,
+    getScrollElement: () => scroll.current,
+    estimateSize: () => 68,
+    overscan: 4,
+  })
   return (
     <section className="panel">
       <div className="row fileHead">
@@ -134,38 +127,56 @@ export function FilesPanel({
           Clear all
         </button>
       </div>
-      <div className="fileList">
-        {files.map((f) => (
-          <div className="row file" key={f.path}>
-            <input
-              type="checkbox"
-              aria-label={"Select " + f.name}
-              checked={f.selected}
-              onChange={() => toggle(f.path)}
-            />
-            <div className="thumb">
-              <Thumbnail file={f} />
-            </div>
-            <div className="grow">
-              <strong title={displayPath(f.path)}>{f.name}</strong>
-              <small>
-                {f.format} · {size(f.size)}{" "}
-                {f.dimensions && " · " + f.dimensions.join(" × ")}{" "}
-                {f.modified != null &&
-                  " · " + new Date(f.modified * 1000).toLocaleDateString()}
-              </small>
-            </div>
-            <button title={"Remove " + f.name} onClick={() => remove(f.path)}>
-              <X />
-            </button>
-          </div>
-        ))}
+      <div className="fileList" ref={scroll}>
+        <div style={{ height: rows.getTotalSize(), position: "relative" }}>
+          {rows.getVirtualItems().map((row) => {
+            const f = files[row.index]
+            return (
+              <div
+                className="row file"
+                key={f.path}
+                style={{
+                  position: "absolute",
+                  width: "100%",
+                  height: row.size,
+                  top: 0,
+                  transform: "translateY(" + row.start + "px)",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  aria-label={"Select " + f.name}
+                  checked={f.selected}
+                  onChange={() => toggle(f.path)}
+                />
+                <div className="thumb">
+                  <Thumbnail file={f} />
+                </div>
+                <div className="grow">
+                  <strong title={displayPath(f.path)}>{f.name}</strong>
+                  <small>
+                    {f.format} · {size(f.size)}{" "}
+                    {f.dimensions && " · " + f.dimensions.join(" × ")}{" "}
+                    {f.modified != null &&
+                      " · " + new Date(f.modified * 1000).toLocaleDateString()}
+                  </small>
+                </div>
+                <button
+                  title={"Remove " + f.name}
+                  onClick={() => remove(f.path)}
+                >
+                  <X />
+                </button>
+              </div>
+            )
+          })}
+        </div>
       </div>
     </section>
   )
 }
 
-type DestinationProps = {
+export type DestinationProps = {
   directory: string | null
   choose: (reset: boolean) => void
 }
@@ -262,216 +273,5 @@ export function Preferences({
       </label>
       {!desktop && <p>Output folder selection requires the desktop app.</p>}
     </div>
-  )
-}
-
-export function Controls({
-  tool,
-  ready,
-  run,
-  settings,
-  ...props
-}: DestinationProps & {
-  settings: Settings
-  tool: Tool
-  ready: boolean
-  run: (value: string, report: boolean) => void
-}) {
-  const [value, setValue] = useState(tool === "checksum" ? "SHA-256" : "png")
-  const [report, setReport] = useState(false)
-  const conversion = tool === "convert"
-  return (
-    <section className="panel settings">
-      {tool !== "info" && (
-        <label className="row">
-          <strong>{conversion ? "Convert to" : "Algorithm"}</strong>
-          <select
-            className="push"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-          >
-            {(conversion
-              ? ["png", "jpg", "webp"]
-              : ["SHA-256", "SHA-1", "MD5"]
-            ).map((x) => (
-              <option key={x} value={x}>
-                {x.toUpperCase()}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {conversion ? (
-        <p>
-          Static JPG, PNG or WebP up to 64 MiB and 20 MP. Metadata is removed.
-          JPEG uses a white background.
-        </p>
-      ) : (
-        <label className="row">
-          <input
-            type="checkbox"
-            checked={report}
-            onChange={(e) => setReport(e.target.checked)}
-          />
-          Save a {tool === "info" ? "JSON" : "text"} report per file
-        </label>
-      )}
-      {(conversion || report) && (
-        <>
-          <Destination {...props} />
-          <small>
-            Suffix: {settings.suffix || "none"} ·{" "}
-            {settings.overwrite
-              ? "Replace existing outputs for single jobs"
-              : "Keep both on conflicts"}
-          </small>
-        </>
-      )}
-      <div className="row">
-        {!desktop && <small>Processing requires the desktop app.</small>}
-        <Button
-          className="push"
-          disabled={!ready || !desktop}
-          onClick={() => run(value, report)}
-        >
-          {conversion
-            ? "Convert images"
-            : tool === "checksum"
-              ? "Generate checksums"
-              : "Inspect files"}
-          <ArrowRight />
-        </Button>
-      </div>
-    </section>
-  )
-}
-
-function Result({ job }: { job: Job }) {
-  const [copied, setCopied] = useState("")
-  const text =
-    job.options.operation.tool === "checksum"
-      ? job.output?.value
-      : job.output?.path || job.output?.value
-  const info: Info | undefined =
-    job.options.operation.tool === "info"
-      ? JSON.parse(job.output!.value)
-      : undefined
-  return (
-    <div className="result">
-      {info ? (
-        <dl>
-          {Object.entries({
-            ...info,
-            path: displayPath(info.path),
-            modified:
-              info.modified == null
-                ? "Unknown"
-                : new Date(info.modified * 1000).toLocaleString(),
-            size: info.size + " bytes",
-            dimensions: info.dimensions?.join(" × "),
-          })
-            .filter(([key, val]) => key !== "image" && val != null)
-            .map(([key, val]) => (
-              <div key={key}>
-                <dt>{key}</dt>
-                <dd>{String(val)}</dd>
-              </div>
-            ))}
-        </dl>
-      ) : (
-        <code>{job.output?.value}</code>
-      )}
-      {job.output?.path && <p>{displayPath(job.output.path)}</p>}
-      <button
-        className="link"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(displayPath(text ?? ""))
-            setCopied("Copied")
-          } catch {
-            setCopied("Select the text to copy manually")
-          }
-        }}
-      >
-        {copied ? <Check /> : <Copy />}
-        {copied ||
-          (job.output?.path && job.options.operation.tool !== "checksum"
-            ? "Copy path"
-            : "Copy result")}
-      </button>
-    </div>
-  )
-}
-export function Jobs({
-  jobs,
-  cancel,
-  retry,
-  clear,
-  history,
-}: {
-  jobs: Job[]
-  cancel: (id: number) => void
-  retry: (job: Job) => void
-  clear: () => void
-  history: boolean
-}) {
-  if (!jobs.length)
-    return (
-      <div className="empty">
-        {history ? "No processing history yet." : "Your queue is empty."}
-      </div>
-    )
-  return (
-    <>
-      <div className="row">
-        <small>
-          {history
-            ? "Last 50 finished jobs on this device"
-            : "Jobs in this session"}
-        </small>
-        {jobs.some((j) => !active(j)) && (
-          <button className="link push" onClick={clear}>
-            {history ? "Clear history" : "Clear finished"}
-          </button>
-        )}
-      </div>
-      {jobs.map((job) => {
-        const op = job.options.operation
-        return (
-          <article key={job.id} className="panel job">
-            <div className="row">
-              <div className="grow">
-                <strong>{fileName(job.source)}</strong>
-                <small>
-                  {tools.find((t) => t.id === op.tool)?.title}{" "}
-                  {op.tool === "checksum"
-                    ? op.algorithm
-                    : op.tool === "convert"
-                      ? op.format.toUpperCase()
-                      : ""}
-                </small>
-              </div>
-              <span className={job.status}>
-                {job.status} {active(job) && job.progress + "%"}
-              </span>
-              {active(job) && (
-                <button title="Cancel" onClick={() => cancel(job.id)}>
-                  <X />
-                </button>
-              )}
-              {!history && ["Failed", "Cancelled"].includes(job.status) && (
-                <button className="link" onClick={() => retry(job)}>
-                  <RotateCcw />
-                  Retry
-                </button>
-              )}
-            </div>
-            {active(job) && <progress value={job.progress} max={100} />}
-            {job.error && <p className="Failed">{job.error}</p>}
-            {job.output && <Result job={job} />}
-          </article>
-        )
-      })}
-    </>
   )
 }

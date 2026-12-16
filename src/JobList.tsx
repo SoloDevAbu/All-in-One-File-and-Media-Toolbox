@@ -1,0 +1,177 @@
+import { useRef, useState, useSyncExternalStore } from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { Check, Copy, RotateCcw, X } from "lucide-react"
+import { active, fileName, displayPath, type Info, type Job } from "./model"
+import { tools } from "./catalog"
+import {
+  subscribe,
+  jobCount,
+  jobVersion,
+  jobHistory,
+  jobAt,
+  jobLength,
+  hasFailures,
+  isDraining,
+} from "./jobs"
+function Result({ job }: { job: Job }) {
+  const [copied, setCopied] = useState("")
+  const text =
+    job.options.operation.tool === "checksum"
+      ? job.output?.value
+      : job.output?.path || job.output?.value
+  const info: Info | undefined =
+    job.options.operation.tool === "info"
+      ? JSON.parse(job.output!.value)
+      : undefined
+  return (
+    <div className="result">
+      {info ? (
+        <dl>
+          {Object.entries({
+            ...info,
+            path: displayPath(info.path),
+            modified:
+              info.modified == null
+                ? "Unknown"
+                : new Date(info.modified * 1000).toLocaleString(),
+            size: info.size + " bytes",
+            dimensions: info.dimensions?.join(" × "),
+          })
+            .filter(([key, val]) => key !== "image" && val != null)
+            .map(([key, val]) => (
+              <div key={key}>
+                <dt>{key}</dt>
+                <dd>{String(val)}</dd>
+              </div>
+            ))}
+        </dl>
+      ) : (
+        <code>{job.output?.value}</code>
+      )}
+      {job.output?.path && <p>{displayPath(job.output.path)}</p>}
+      <button
+        className="link"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(displayPath(text ?? ""))
+            setCopied("Copied")
+          } catch {
+            setCopied("Select the text to copy manually")
+          }
+        }}
+      >
+        {copied ? <Check /> : <Copy />}
+        {copied ||
+          (job.output?.path && job.options.operation.tool !== "checksum"
+            ? "Copy path"
+            : "Copy result")}
+      </button>
+    </div>
+  )
+}
+export default function Jobs({
+  cancel,
+  retry,
+  clear,
+  history,
+}: {
+  cancel: (id: number) => void
+  retry: (job: Job) => void
+  clear: () => void
+  history: boolean
+}) {
+  useSyncExternalStore(subscribe, jobVersion)
+  const scroll = useRef<HTMLDivElement>(null)
+  const count = history ? jobHistory().length : jobLength()
+  const rows = useVirtualizer({
+    count,
+    getScrollElement: () => scroll.current,
+    estimateSize: () => 130,
+    overscan: 4,
+  })
+  if (!count)
+    return (
+      <div className="empty">
+        {history ? "No processing history yet." : "Your queue is empty."}
+      </div>
+    )
+  return (
+    <>
+      <div className="row">
+        <small>
+          {history
+            ? "Last 50 finished jobs on this device"
+            : "Jobs in this session"}
+        </small>
+        {(history || count > jobCount()) && (
+          <button className="link push" onClick={clear}>
+            {history ? "Clear history" : "Clear finished"}
+          </button>
+        )}
+      </div>
+      <div
+        className="jobsList"
+        ref={scroll}
+        data-count={count}
+        data-failed={hasFailures()}
+        aria-busy={isDraining()}
+      >
+        <div style={{ height: rows.getTotalSize(), position: "relative" }}>
+          {rows.getVirtualItems().map((row) => {
+            const job = history ? jobHistory()[row.index] : jobAt(row.index)
+            const op = job.options.operation
+            return (
+              <div
+                key={job.id}
+                data-index={row.index}
+                ref={rows.measureElement}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  transform: "translateY(" + row.start + "px)",
+                  paddingBottom: 16,
+                }}
+              >
+                <article className="panel job" style={{ marginBottom: 0 }}>
+                  <div className="row">
+                    <div className="grow">
+                      <strong>{fileName(job.source)}</strong>
+                      <small>
+                        {tools.find((t) => t.id === op.tool)?.title}{" "}
+                        {op.tool === "checksum"
+                          ? op.algorithm
+                          : op.tool === "convert"
+                            ? op.format.toUpperCase()
+                            : ""}
+                      </small>
+                    </div>
+                    <span className={job.status}>
+                      {job.status} {active(job) && job.progress + "%"}
+                    </span>
+                    {active(job) && (
+                      <button title="Cancel" onClick={() => cancel(job.id)}>
+                        <X />
+                      </button>
+                    )}
+                    {!history &&
+                      ["Failed", "Cancelled"].includes(job.status) && (
+                        <button className="link" onClick={() => retry(job)}>
+                          <RotateCcw />
+                          Retry
+                        </button>
+                      )}
+                  </div>
+                  {active(job) && <progress value={job.progress} max={100} />}
+                  {job.error && <p className="Failed">{job.error}</p>}
+                  {job.output && <Result job={job} />}
+                </article>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    </>
+  )
+}
