@@ -1,10 +1,38 @@
-import { render, screen, fireEvent } from "@testing-library/react"
-import { expect, test } from "vitest"
-import App from "./App"
+import { fireEvent, render, screen, cleanup } from "@testing-library/react"
+import { afterEach, expect, test } from "vitest"
+import App, { mergeFiles } from "./App"
+import { browserFiles, validSettings, defaults, size } from "./model"
 
-test("browser interaction confirms the setup and allows another check", () => {
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
+test("filtering and navigating the tool catalog", () => {
   render(<App />)
-  fireEvent.click(screen.getByRole("button", { name: "Run setup check" }))
-  expect(screen.getByRole("status").textContent).toBe("Browser check passed")
-  expect(screen.getByRole("button", { name: "Run again" })).toBeTruthy()
+  fireEvent.change(screen.getByLabelText("Search all tools"), {
+    target: { value: "sha-256" },
+  })
+  expect(screen.queryByText("Image Converter")).toBeNull()
+  fireEvent.click(screen.getByText("Checksum Generator"))
+  expect(screen.getByRole("combobox").textContent).toContain("MD5")
+})
+test("invalid preferences cannot re-enable overwrite", () => {
+  expect(validSettings({ ...defaults, suffix: "../" })).toBe(false)
+  expect(validSettings({ ...defaults, limit: 0 })).toBe(false)
+  expect(defaults.overwrite).toBe(false)
+})
+test("duplicate selections collapse and limits apply", () => {
+  const input = new File(["123"], "input.txt")
+  const { files } = browserFiles([input, input])
+  expect(mergeFiles([], files)).toHaveLength(1)
+  expect(browserFiles(Array(101).fill(input)).errors.length).toBe(1)
+  expect(size(1024)).toBe("1.0 KiB")
+})
+test("settings survive a remount", () => {
+  const view = render(<App />)
+  fireEvent.click(screen.getByText("Settings"))
+  fireEvent.click(screen.getByText("Dark"))
+  view.unmount()
+  render(<App />)
+  expect(document.querySelector(".theme-Dark")).toBeTruthy()
 })

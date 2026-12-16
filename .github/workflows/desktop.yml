@@ -67,6 +67,29 @@ jobs:
             playwright-report/
       - name: Package release
         run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
+      - name: Install Windows package and verify x64 executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-Item 'src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe'
+          $destination = Join-Path $env:RUNNER_TEMP 'ToolboxInstall'
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S /D=$destination" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installation failed ($($install.ExitCode))" }
+          $binary = Join-Path $destination 'media-toolbox.exe'
+          $bytes = [System.IO.File]::ReadAllBytes($binary)
+          $offset = [BitConverter]::ToInt32($bytes, 60)
+          if ([BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x8664) { throw "Expected x64" }
+      - name: Verify DMG and check ARM64 app bundle
+        if: runner.os == 'macOS'
+        run: |
+          dmg=(src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          hdiutil verify "${dmg[0]}"
+          mountpoint="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" "${dmg[0]}"
+          trap 'hdiutil detach "$mountpoint"' EXIT
+          app=("$mountpoint"/*.app)
+          binary="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${app[0]}/Contents/Info.plist")"
+          lipo -verify_arch arm64 "${app[0]}/Contents/MacOS/$binary"
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.target }}
