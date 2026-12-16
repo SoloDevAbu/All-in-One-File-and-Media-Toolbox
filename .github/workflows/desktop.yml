@@ -20,7 +20,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             bundle: nsis
             extension: exe
-          - os: macos-15
+          - os: macos-26
             target: aarch64-apple-darwin
             bundle: dmg
             extension: dmg
@@ -122,6 +122,7 @@ jobs:
         run: |
           set -eo pipefail
           mkdir -p performance
+          python bench/test_regression.py
           python -m pip install psutil==7.2.2
           release="src-tauri/target/$TARGET/release"
           suffix=""

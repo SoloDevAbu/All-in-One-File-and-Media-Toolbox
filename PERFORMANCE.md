@@ -36,12 +36,60 @@ python bench/native.py src-tauri/target/release/media-toolbox 100 /tmp/native.js
 python bench/native.py src-tauri/target/release/media-toolbox 10000 /tmp/large.json
 ```
 
-Omit --full and the last command for the PR workload. Never distribute an instrumented executable. The Desktop workflow packages production first, verifies NSIS installation or mounted DMG, and records production executable and installer bytes separately. It uploads checks, installers and benchmark JSON by target. Manual dispatch and Monday runs include the heavy workloads. See bench/check.py for the size collection inputs.
+Run `python bench/test_regression.py` to test the comparison policy. Omit --full and the last command for the PR workload. Never distribute an instrumented executable. The Desktop workflow packages production first, verifies NSIS installation or mounted DMG, and records production executable and installer bytes separately. It uploads checks, installers and benchmark JSON by target. Manual dispatch and Monday runs include the heavy workloads. For a manual size check follow the workflow's explicit --target build in a fresh checkout. Write the byte count of the production media-toolbox executable to production-bytes.txt beside native.json and workloads.json. Leave the single installer in the default bundle directory. Run `python bench/check.py REPORT_DIRECTORY RUST_TARGET`. Keep the reference JSON in bench/baselines under its Rust target name. A stable runner must match CPU, core count, RAM, OS release and target. Verify OS image, display, WebView version and background load separately.
 
 ## Method
 
-- Measure process launch through two animation frames after Browse files appears. No filesystem cache flush. Sample the process tree with psutil including new WebKit XPC helpers on macOS. Sum RSS including shared pages and cumulative user and system CPU deltas. Idle sampling uses about 200 ms intervals and active sampling about 40 ms. Short-lived workers and peaks between samples can be missed. Close unrelated WebKit apps. XPC attribution is approximate.
-- Generate 100 one-MiB files or 10,000 files of 4 KiB with one replaced by a 1 GiB file. Measure selection through final page, 90 scroll frames, checksum queue completion and 30 sidebar toggles from click through a title change and the following frame. Fast jobs can finish before all toggles. Capture max and p95 and check the last queue row. Frame callbacks approximate presentation.
-- Run isolated release workloads with 10 ms memory sampling. Queue throughput uses five cycles over distinct 4 KiB files and up to four workers. Sample RSS in the rest after each cycle. Cancel a 64 MiB checksum with staging enabled. Convert synthetic RGB PNGs to JPEG at 3840×2160 and 7680×4320. Stream SHA-256 over zero-filled files of 128 MiB, 1 GiB and 10 GiB plus one byte. Sparse extents and cache effects limit disk inferences.
+- Measure process launch through two animation frames after Browse files appears. No filesystem cache flush. Sample the process tree with psutil including new WebKit XPC helpers on macOS. Sum RSS including shared pages and cumulative user and system CPU deltas. The primary idle window starts 0.5 s after ready. A second, overlapping window starts 8.5 s after ready to distinguish initial work. Both must span at least 60 s. The primary window determines target compliance. Idle sampling uses about 200 ms intervals and active sampling about 40 ms. Short-lived workers and peaks between samples can be missed. Close unrelated WebKit apps. XPC attribution is approximate.
+- Generate 100 one-MiB files or 10,000 files of 4 KiB with one replaced by a 1 GiB file. Measure selection through final page, 90 scroll frames, checksum queue completion and 30 sidebar toggles from click through a title change and the following frame. Fast jobs can finish before all toggles. Capture max and p95 and check the last queue row. Track frame gaps from submission through completion, flagging a possible sustained pause at one second. Frame callbacks approximate presentation.
+- Run isolated release workloads with 10 ms memory sampling. Queue throughput uses five cycles over distinct 4 KiB files and up to four workers. Sample RSS in the rest after each cycle. Cancel a 64 MiB checksum with staging enabled. Convert synthetic RGB PNGs to JPEG at 3840×2160 and 7680×4320. Stream SHA-256 over zero-filled files of 128 MiB, 1 GiB and 10 GiB plus one byte. Validate exact digests with independent Python hashlib vectors. Sparse extents and cache effects limit disk inferences.
 - Fail on missing outputs, incomplete queues, cancellation residue, excessive mounted rows, sustained growth over 32 MiB across cycles or a streaming RSS increase over 16 MiB between 1 and 10 GiB. Sampling detects large regressions and cannot prove absence of leaks.
 - Compare the target JSON with its reviewed file in bench/baselines. Flag changes worse than 25% with noise floors of 20 ms, 8 MiB or one CPU percentage point. Size growth above 10% fails. Shared timings are advisory. Set PERF_STABLE=1 only on a controlled runner with a matching host fingerprint to fail timing and memory regressions. Review repeated measurements before updating a reference. Absolute targets remain independently reported.
+
+## Linux reference measurements
+
+Debian 13 x86-64 cloud VM, AMD EPYC 9V74, five visible logical CPUs, four CPU quota, 32 GiB memory limit, Xvfb and WebKitGTK. These are observations from shared virtual hardware. Compare the Phase 1 base d67f0f6 instrumented with the original driver against the optimized release with the same interaction sequence. Measurements use a cold process and warmable filesystem caches. The new driver additionally checks the last virtual row, verifies the full queue count and waits eight extra seconds before interacting to collect the second idle window.
+
+| 100-file native run | Before | After |
+| --- | ---: | ---: |
+| Launch through two frames | 2,093 ms | 1,699 ms |
+| CPU during primary idle window | 6.962% | 6.732% |
+| Mean idle RSS | 498.18 MiB | 499.94 MiB |
+| Peak process tree RSS | 933.96 MiB | 639.85 MiB |
+| Selection | 78 ms | 33 ms |
+| Mounted file rows | 100 | 9 |
+| Scroll frames/s | 60.00 | 56.18 |
+| Maximum scroll frame interval | 24 ms | 31 ms |
+| Interaction p95 | 245 ms | 114 ms |
+| Slowest toggle | 595 ms | 163 ms |
+| Submit through completion | 597 ms | 203 ms |
+| Instrumented executable | 15,460,968 B | 15,513,632 B |
+
+The startup budget passed on this run. The primary idle CPU, idle memory, scrolling and p95 targets missed. A second 61.11 s window beginning 8.5 s after ready averaged 0.065% CPU. This is consistent with concentrated early WebKit work. The application has no idle queue polling. The largest processing frame gap measured 88 ms. The original static list avoided recycling DOM nodes while scrolling 100 items. The virtual list trades some small-list scroll performance for bounded DOM size at larger scales. Repeated optimized runs varied. These measurements do not establish statistical significance or predict hardware-accelerated native results.
+
+| Isolated workload | Before | After |
+| --- | ---: | ---: |
+| 100 inputs × 4 KiB, median of five | 2.652 ms | 1.002 ms |
+| 100-input peak RSS | 7.78 MiB | 2.52 MiB |
+| 4K RGB PNG to JPEG | 337.52 ms | 183.07 ms |
+| 4K workload peak RSS | 77.39 MiB | 26.77 MiB |
+| Cancel 64 MiB hash at 5% progress, including work before signal | 31.19 ms | 13.17 ms |
+| 1 GiB and 10 GiB + 1 B checksum RSS | 2.32 / 2.32 MiB | 2.39 / 2.39 MiB |
+
+The original 200-job and 20 MP limits exclude the larger scenarios. Optimized median times for 1,000 and 10,000 files were 8.70 and 74.62 ms. These throughput runs exclude fixture creation, discovery and webview rendering. Resting RSS after the five 10,000-file cycles was 7.04, 9.55, 9.55, 9.55 and 9.55 MiB. Synthetic 8K conversion took 1.09 s and peaked at 97.85 MiB. Other formats, bit depths and input entropy can require much more memory.
+
+The native 10,000-file run (including one 1 GiB file) took 659 ms to select and 1,424 ms to complete after submission. It mounted nine input and eight job rows. Peak tree RSS was 663.09 MiB. Scrolling measured 51.25 FPS, interaction p95 was 177 ms and the largest processing frame gap was 220 ms. No one-second stall was observed, but the workload still showed visible jank.
+
+| SHA-256 median MiB/s, alternating binaries | Before | After |
+| --- | ---: | ---: |
+| 128 MiB, five runs each | 1,274.7 | 1,335.3 |
+| 1 GiB, three each | 1,297.9 | 1,277.7 |
+| 10 GiB + 1 B, three each | 1,131.9 | 1,176.1 |
+
+For the streaming comparison, alternate run order per pair using bench.workloads.run with the two release workload executables. The single full-suite 10 GiB readings were 470.4 and 308.7 MiB/s respectively. Host variation exceeded the differences in the paired medians. There is no clear large-file speedup. The robust result is the small, size-independent hash working set. For future comparisons use controlled physical storage and record both cold and warm runs.
+
+## Platform references
+
+The checked-in JSON in bench/baselines uses the first successful hosted measurement for each Rust target. These initial observations are advisory for timing. New metrics added after a reference run are still reported in the uploaded JSON. Review multiple clean runs before adopting a controlled-runner baseline.
+
+Windows x64, Windows Server 2022, 4 logical CPUs and 16 GiB, [run 49843524739](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/49843524739/job/153583210702) at dde4c53 measured 622 ms startup, 0.332% idle CPU, 296.33 MiB idle RSS, 337.10 MiB peak RSS, 64 FPS and 32.4 ms interaction p95. The idle RSS goal missed. The 10,411,520-byte executable ships with an offline WebView2 installer, contributing to the 301,969,026-byte NSIS package. CI installed it and verified x64. The macOS 15 job was never allocated a runner. Subsequent checks use macOS 26 ARM64.

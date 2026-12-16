@@ -1,11 +1,12 @@
 """Run isolated workloads so high-water marks from one cannot hide another."""
 
 import argparse
+import itertools
 import json
 import statistics
-import threading
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -49,7 +50,7 @@ def run(binary, kind, n):
         times = [ms for _, ms in marks]
         assert len(times) == (5 if kind == "queue" else 1)
         ms = statistics.median(times)
-        result = dict(ms=round(ms, 3), peak_mib=round(peak, 2))
+        result = {"ms": round(ms, 3), "peak_mib": round(peak, 2)}
         if kind == "queue":
             # Workloads rest for 150 ms after each cycle. Sample inside each rest.
             rests = [
@@ -60,7 +61,7 @@ def run(binary, kind, n):
                 files_s=round(n * 1000 / ms), rests_mib=[round(r, 2) for r in rests]
             )
             if (
-                all(b > a + 1 for a, b in zip(rests, rests[1:]))
+                all(b > a + 1 for a, b in itertools.pairwise(rests))
                 and rests[-1] - rests[0] > 32
             ):
                 raise RuntimeError(f"Repeated memory growth: {rests}")

@@ -231,7 +231,10 @@ export default function App() {
         report,
         directory: report || tool.id === "convert" ? directory : null,
         suffix: settings.suffix,
-        overwrite: settings.overwrite && selected.length === 1,
+        overwrite:
+          settings.overwrite &&
+          selected.length === 1 &&
+          (report || tool.id === "convert"),
       },
     )
   }
@@ -397,6 +400,7 @@ export default function App() {
               (files.length ? (
                 <FilesPanel
                   files={files}
+                  selectedCount={selected.length}
                   pick={pick}
                   toggle={(path) =>
                     setFiles(

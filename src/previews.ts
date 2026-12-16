@@ -6,6 +6,7 @@ const cache = new Map<Info, string>()
 const budget = 8 * 1024 * 1024
 let bytes = 0
 let running = false
+let generation = 0
 
 function cacheImage(info: Info, url: string) {
   if (cache.has(info)) return
@@ -26,8 +27,9 @@ async function serve() {
       const [file, show] = pending.entries().next().value!
       pending.delete(file)
       try {
+        const started = generation
         const url = await invoke<string>("preview", { path: file.path })
-        cacheImage(file, url)
+        if (started === generation) cacheImage(file, url)
         show(url)
       } catch {
         show("")
@@ -57,6 +59,7 @@ export function preview(file: Info, show: (url: string) => void) {
   }
 }
 export function clearPreviews() {
+  generation++
   pending.clear()
   cache.clear()
   bytes = 0

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import psutil
+from regression import regressions
 
 root = Path(sys.argv[1])
 target = sys.argv[2]
@@ -34,6 +35,8 @@ values = {
     for k in (
         "startup_ms",
         "idle_cpu_pct",
+        "settled_cpu_pct",
+        "processing_max_gap_ms",
         "idle_mib",
         "peak_mib",
         "interaction_p95_ms",
@@ -56,6 +59,7 @@ if large.exists():
     batch = json.loads(large.read_text())
     for key in (
         "selection_ms",
+        "processing_max_gap_ms",
         "queue_ms",
         "interaction_p95_ms",
         "scroll_fps",
@@ -74,8 +78,15 @@ for key, target_value in {
     "scroll_fps": 60,
 }.items():
     value = values[key]
-    if value < target_value if key == "scroll_fps" else value >= target_value:
+    missed = value < target_value if key == "scroll_fps" else value >= target_value
+    if missed:
         print(f"::warning::Target missed for {key} ({value}, goal {target_value:.2f})")
+
+for key, value in values.items():
+    if key.endswith("processing_max_gap_ms") and value >= 1000:
+        print(
+            f"::warning::Possible sustained UI stall during processing ({key} {value} ms)"
+        )
 
 baseline = Path("bench/baselines") / (target + ".json")
 if baseline.exists():
@@ -86,30 +97,18 @@ if baseline.exists():
             "::warning::Hardware or OS differs from reference. Timing comparisons are advisory."
         )
     failures = []
-    for key, previous in reference["metrics"].items():
-        if key not in values:
-            continue
-        current = values[key]
-        size = key.endswith("_bytes")
-        throughput = key.endswith(("_s", "fps"))
-        # Absolute noise floors protect sub-frame and near-zero measurements.
-        floor = (
-            1
-            if key.endswith("pct")
-            else 8
-            if key.endswith("mib")
-            else 20
-            if key.endswith("ms")
-            else 0
+    for key, enforce in regressions(
+        values,
+        reference["metrics"],
+        comparable=comparable,
+        stable=os.getenv("PERF_STABLE") == "1",
+    ):
+        level = "error" if enforce else "warning"
+        print(
+            f"::{level}::Regression {key} from {reference['metrics'][key]} to {values[key]}"
         )
-        if (previous - current if throughput else current - previous) > max(
-            floor, previous * (0.1 if size else 0.25)
-        ):
-            enforce = size or (comparable and os.getenv("PERF_STABLE") == "1")
-            level = "error" if enforce else "warning"
-            print(f"::{level}::Regression {key} from {previous} to {current}")
-            if enforce:
-                failures.append(key)
+        if enforce:
+            failures.append(key)
     if failures:
         sys.exit("Regression in " + ", ".join(failures))
 else:

@@ -1,0 +1,32 @@
+{
+  "host": [
+    "x86_64-pc-windows-msvc",
+    "AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD",
+    4,
+    16,
+    "2022Server"
+  ],
+  "metrics": {
+    "startup_ms": 622.298,
+    "idle_cpu_pct": 0.332,
+    "idle_mib": 296.331,
+    "peak_mib": 337.102,
+    "interaction_p95_ms": 32.4,
+    "interaction_max_ms": 32.6,
+    "scroll_fps": 63.998,
+    "queue_ms": 125.2,
+    "selection_ms": 70.4,
+    "application_bytes": 10411520,
+    "installer_bytes": 301969026,
+    "queue_100.files_s": 12737,
+    "queue_100.peak_mib": 7.07,
+    "queue_100.ms": 7.851,
+    "cancel_67108864.peak_mib": 5.73,
+    "cancel_67108864.ms": 4.245,
+    "stream_134217728.mib_s": 1049.3,
+    "stream_134217728.peak_mib": 5.84,
+    "stream_134217728.ms": 121.987,
+    "image_3840.peak_mib": 29.84,
+    "image_3840.ms": 248.631
+  }
+}

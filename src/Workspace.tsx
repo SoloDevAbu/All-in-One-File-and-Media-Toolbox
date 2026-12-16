@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from "react"
+import { memo, useEffect, useState, useRef } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { preview } from "./previews"
 import {
@@ -86,18 +86,66 @@ function Thumbnail({ file }: { file: Info }) {
   }, [file])
   return image ? <img src={image} alt={file.name} /> : <File />
 }
+const date = new Intl.DateTimeFormat()
+const FileRow = memo(function FileRow({
+  f,
+  offset,
+  toggle,
+  remove,
+}: {
+  f: Info & { selected: boolean }
+  offset: number
+  toggle: (path?: string) => void
+  remove: (path?: string) => void
+}) {
+  return (
+    <div
+      className="row file"
+      style={{
+        position: "absolute",
+        width: "100%",
+        height: 68,
+        top: 0,
+        transform: "translateY(" + offset + "px)",
+      }}
+    >
+      <input
+        type="checkbox"
+        aria-label={"Select " + f.name}
+        checked={f.selected}
+        onChange={() => toggle(f.path)}
+      />
+      <div className="thumb">
+        <Thumbnail file={f} />
+      </div>
+      <div className="grow">
+        <strong title={displayPath(f.path)}>{f.name}</strong>
+        <small>
+          {f.format} · {size(f.size)}{" "}
+          {f.dimensions && " · " + f.dimensions.join(" × ")}{" "}
+          {f.modified != null && " · " + date.format(f.modified * 1000)}
+        </small>
+      </div>
+      <button title={"Remove " + f.name} onClick={() => remove(f.path)}>
+        <X />
+      </button>
+    </div>
+  )
+})
+
 export function FilesPanel({
   files,
+  selectedCount,
   toggle,
   remove,
   pick,
 }: {
+  selectedCount: number
   files: (Info & { selected: boolean })[]
   toggle: (path?: string) => void
   remove: (path?: string) => void
   pick: (folder: boolean) => void
 }) {
-  const selected = useMemo(() => files.filter((f) => f.selected), [files])
   const scroll = useRef<HTMLDivElement>(null)
   const rows = useVirtualizer({
     count: files.length,
@@ -111,11 +159,11 @@ export function FilesPanel({
         <input
           aria-label="Select all"
           type="checkbox"
-          checked={files.length === selected.length}
+          checked={files.length === selectedCount}
           onChange={() => toggle()}
         />
         <strong>
-          {selected.length} of {files.length} selected
+          {selectedCount} of {files.length} selected
         </strong>
         <button className="link push" onClick={() => pick(false)}>
           Add files
@@ -132,42 +180,13 @@ export function FilesPanel({
           {rows.getVirtualItems().map((row) => {
             const f = files[row.index]
             return (
-              <div
-                className="row file"
+              <FileRow
                 key={f.path}
-                style={{
-                  position: "absolute",
-                  width: "100%",
-                  height: row.size,
-                  top: 0,
-                  transform: "translateY(" + row.start + "px)",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  aria-label={"Select " + f.name}
-                  checked={f.selected}
-                  onChange={() => toggle(f.path)}
-                />
-                <div className="thumb">
-                  <Thumbnail file={f} />
-                </div>
-                <div className="grow">
-                  <strong title={displayPath(f.path)}>{f.name}</strong>
-                  <small>
-                    {f.format} · {size(f.size)}{" "}
-                    {f.dimensions && " · " + f.dimensions.join(" × ")}{" "}
-                    {f.modified != null &&
-                      " · " + new Date(f.modified * 1000).toLocaleDateString()}
-                  </small>
-                </div>
-                <button
-                  title={"Remove " + f.name}
-                  onClick={() => remove(f.path)}
-                >
-                  <X />
-                </button>
-              </div>
+                f={f}
+                offset={row.start}
+                toggle={toggle}
+                remove={remove}
+              />
             )
           })}
         </div>

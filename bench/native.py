@@ -1,14 +1,15 @@
 """Measure a release native-smoke build on a quiet, dedicated host."""
 
+import itertools
 import json
 import os
 import platform
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 import psutil
 
@@ -62,6 +63,7 @@ def measure(binary, folder, count):
         "binary_bytes": binary.stat().st_size,
     }
     idle = []
+    settled = []
     peak = 0
 
     def read():
@@ -87,7 +89,9 @@ def measure(binary, folder, count):
             since_ready = elapsed - data.get("startup_ms", 1e9) / 1000
             if 0.5 < since_ready < 61.8 and not data.get("active"):
                 idle.append((elapsed, rss, cpu))
-            time.sleep(0.2 if 0 < since_ready < 61 else 0.04)
+            if 8.5 < since_ready < 69.8 and not data.get("active"):
+                settled.append((elapsed, rss, cpu))
+            time.sleep(0.2 if 0 < since_ready < 69 else 0.04)
         reader.join(5)
         if app.wait(timeout=5) or data.get("count") != count:
             raise RuntimeError(data)
@@ -95,18 +99,26 @@ def measure(binary, folder, count):
         if app.poll() is None:
             app.kill()
             app.wait()
-    duration = idle[-1][0] - idle[0][0]
-    if duration < 60:
-        raise RuntimeError("Insufficient idle interval")
-    seconds = sum(
-        max(0, value - prev.get(pid, 0))
-        for (_, _, prev), (_, _, curr) in zip(idle, idle[1:])
-        for pid, value in curr.items()
-    )
+
+    def usage(window):
+        duration = window[-1][0] - window[0][0]
+        if duration < 60:
+            raise RuntimeError("Insufficient idle interval")
+        seconds = sum(
+            max(0, value - prev.get(pid, 0))
+            for (_, _, prev), (_, _, curr) in itertools.pairwise(window)
+            for pid, value in curr.items()
+        )
+        return duration, 100 * seconds / duration
+
+    duration, idle_cpu = usage(idle)
+    settled_duration, settled_cpu = usage(settled)
     data.update(
         peak_mib=peak,
         idle_seconds=duration,
-        idle_cpu_pct=100 * seconds / duration,
+        idle_cpu_pct=idle_cpu,
+        settled_cpu_pct=settled_cpu,
+        settled_seconds=settled_duration,
         idle_mib=sum(m for _, m, _ in idle) / len(idle),
         processes=len(idle[-1][2]),
     )

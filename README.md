@@ -64,7 +64,7 @@ pnpm tauri build --target aarch64-apple-darwin --bundles dmg
 
 The app bundles its resources and uses local IPC. Windows packaging includes the offline WebView2 installer. Dependency installation and packaging require network access. Keep runtime assets local and exclude telemetry, remote APIs and CDNs.
 
-The Desktop workflow runs on main pushes, pull requests and manual dispatch. Each runner uploads a checks artifact with available reports, logs and screenshots even on test failure. CI installs the Windows package and checks the executable architecture. It verifies and mounts the DMG and checks the app architecture. Successful checks publish unsigned installer artifacts. Signing and notarization require separate release credentials.
+The Desktop workflow runs on main pushes, pull requests, weekly schedules and manual dispatch. Scheduled and manual runs include full performance workloads. Each runner uploads a checks artifact with available reports, logs and screenshots even on test failure. CI installs the Windows package and checks the executable architecture. It verifies and mounts the DMG and checks the app architecture. Successful checks publish unsigned installer artifacts. Signing and notarization require separate release credentials.
 
 Use the Actions tab or an authenticated GitHub CLI with Actions read access. Substitute the numeric run ID in these commands.
 

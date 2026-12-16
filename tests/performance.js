@@ -25,7 +25,7 @@
     await frame()
     await frame()
     await report({ ready: true })
-    await sleep(62000)
+    await sleep(70000)
     await report({ active: true })
     const start = now()
     button("Browse files").click()
@@ -54,6 +54,15 @@
     button("Generate checksums").click()
     const latency = []
     let finished
+    let previousFrame = begin
+    let processing_max_gap_ms = 0
+    function heartbeat() {
+      const t = now()
+      processing_max_gap_ms = Math.max(processing_max_gap_ms, t - previousFrame)
+      previousFrame = t
+      if (finished === undefined) requestAnimationFrame(heartbeat)
+    }
+    requestAnimationFrame(heartbeat)
     const completion = waitFor(
       () =>
         Number(document.querySelector(".jobsList")?.dataset.count) === count &&
@@ -81,6 +90,7 @@
       jobs.querySelector('[data-index="' + (count - 1) + '"]'),
     )
     await report({
+      processing_max_gap_ms,
       jobs_rendered,
       count,
       selection_ms,

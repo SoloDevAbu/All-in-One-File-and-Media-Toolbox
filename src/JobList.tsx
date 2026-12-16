@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore } from "react"
+import { memo, useRef, useState, useSyncExternalStore } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Check, Copy, RotateCcw, X } from "lucide-react"
 import { active, fileName, displayPath, type Info, type Job } from "./model"
@@ -13,7 +13,7 @@ import {
   hasFailures,
   isDraining,
 } from "./jobs"
-function Result({ job }: { job: Job }) {
+const Result = memo(function Result({ job }: { job: Job }) {
   const [copied, setCopied] = useState("")
   const text =
     job.options.operation.tool === "checksum"
@@ -68,7 +68,7 @@ function Result({ job }: { job: Job }) {
       </button>
     </div>
   )
-}
+})
 export default function Jobs({
   cancel,
   retry,

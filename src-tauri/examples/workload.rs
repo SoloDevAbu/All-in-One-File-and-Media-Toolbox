@@ -85,7 +85,23 @@ fn main() -> anyhow::Result<()> {
                 let result = process(&task, &context)?;
                 assert_eq!(image::image_dimensions(result.path.unwrap())?.0, n as u32);
             }
-            _ => assert_eq!(process(&task, &context)?.value.len(), 64),
+            "stream" => {
+                // Independent hashlib SHA-256 vectors for the zero-filled fixtures.
+                let expected = match n {
+                    134_217_728 => {
+                        "254bcc3fc4f27172636df4bf32de9f107f620d559b20d760197e452b97453917"
+                    }
+                    1_073_741_824 => {
+                        "49bc20df15e412a64472421e13fe86ff1c5165e18b2afccf160d4dc19fe68a14"
+                    }
+                    10_737_418_241 => {
+                        "49df21db7bd70fabc46377317f03569115fa235eef0f0138a8b2c7d8b53ee628"
+                    }
+                    _ => unreachable!("unknown streaming fixture"),
+                };
+                assert_eq!(process(&task, &context)?.value, expected);
+            }
+            _ => unreachable!(),
         }
         println!(
             "{}",
