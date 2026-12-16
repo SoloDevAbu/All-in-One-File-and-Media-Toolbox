@@ -1,0 +1,42 @@
+{
+  "name": "media-toolbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:native": "node scripts/native.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "react": "^19",
+    "react-dom": "^19",
+    "lucide-react": "^0.577.0",
+    "class-variance-authority": "^0.7",
+    "@radix-ui/react-slot": "^1",
+    "clsx": "^2",
+    "tailwind-merge": "^3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "vite": "^8",
+    "@vitejs/plugin-react": "^6",
+    "typescript": "~5.9",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tailwindcss": "^4",
+    "@tailwindcss/vite": "^4",
+    "vitest": "^4",
+    "@testing-library/react": "^16",
+    "@testing-library/dom": "^10",
+    "jsdom": "^28",
+    "@playwright/test": "^1.58"
+  }
+}

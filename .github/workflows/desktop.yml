@@ -1,0 +1,74 @@
+name: Desktop
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+            extension: exe
+          - os: macos-15
+            target: aarch64-apple-darwin
+            bundle: dmg
+            extension: dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.25.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium
+      - name: Check native architecture and install Rust components
+        run: |
+          rustup default stable
+          rustup component add rustfmt clippy
+          rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
+      - name: Frontend
+        run: |
+          mkdir -p reports
+          pnpm test --reporter=default --reporter=junit --outputFile.junit=reports/frontend.xml
+          pnpm build
+          pnpm test:e2e
+      - name: Rust
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked 2>&1 | tee ../reports/rust.log
+      - name: Check the native webview and Rust bridge
+        run: |
+          pnpm tauri build --debug --no-bundle --features native-smoke
+          pnpm test:native
+      - name: Upload screenshots and test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checks-${{ matrix.target }}
+          path: |
+            reports/
+            test-results/
+            playwright-report/
+      - name: Package release
+        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }}
+          if-no-files-found: error

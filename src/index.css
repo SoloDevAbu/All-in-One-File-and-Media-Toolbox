@@ -1,0 +1,11 @@
+@import "tailwindcss" source("./");
+
+@theme {
+  --color-primary: #123b34;
+  --color-primary-foreground: white;
+}
+
+body {
+  background: radial-gradient(#ced9d5 0.8px, transparent 1px) center / 18px 18px #f3f7f5;
+  color: #142e29;
+}
