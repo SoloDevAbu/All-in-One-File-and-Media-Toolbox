@@ -28,8 +28,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
       - run: npm install --global pnpm@11.25.0
@@ -58,7 +58,7 @@ jobs:
           pnpm test:native
       - name: Upload screenshots and test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: checks-${{ matrix.target }}
           path: |
@@ -79,18 +79,32 @@ jobs:
           $bytes = [System.IO.File]::ReadAllBytes($binary)
           $offset = [BitConverter]::ToInt32($bytes, 60)
           if ([BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x8664) { throw "Expected x64" }
-      - name: Verify DMG and check ARM64 app bundle
+      - name: Verify DMG checksum
         if: runner.os == 'macOS'
         run: |
           dmg=(src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
-          hdiutil verify "${dmg[0]}"
+          hdiutil verify "${dmg[0]}" || { echo "::error::DMG checksum verification failed"; exit 1; }
+          echo "DMG_PATH=${dmg[0]}" >> "$GITHUB_ENV"
+      - name: Mount DMG and check ARM64 app bundle
+        if: runner.os == 'macOS'
+        run: |
           mountpoint="$(mktemp -d)"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" "${dmg[0]}"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mountpoint" "$DMG_PATH" || {
+            echo "::error::Unable to mount DMG"
+            exit 1
+          }
           trap 'hdiutil detach "$mountpoint"' EXIT
           app=("$mountpoint"/*.app)
-          binary="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${app[0]}/Contents/Info.plist")"
-          lipo -verify_arch arm64 "${app[0]}/Contents/MacOS/$binary"
-      - uses: actions/upload-artifact@v4
+          binary="$(plutil -extract CFBundleExecutable raw -o - "${app[0]}/Contents/Info.plist")" || {
+            echo "::error::No app bundle executable in the mounted image"
+            exit 1
+          }
+          executable="${app[0]}/Contents/MacOS/$binary"
+          if [[ ! -x "$executable" ]] || ! lipo "$executable" -verify_arch arm64; then
+            echo "::error::The packaged executable is missing or lacks ARM64 support"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.target }}
           path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }}
