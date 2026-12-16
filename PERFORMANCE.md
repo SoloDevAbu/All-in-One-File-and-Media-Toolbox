@@ -93,3 +93,13 @@ For the streaming comparison, alternate run order per pair using bench.workloads
 The checked-in JSON in bench/baselines uses the first successful hosted measurement for each Rust target. These initial observations are advisory for timing. New metrics added after a reference run are still reported in the uploaded JSON. Review multiple clean runs before adopting a controlled-runner baseline.
 
 Windows x64, Windows Server 2022, 4 logical CPUs and 16 GiB, [run 49843524739](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/49843524739/job/153583210702) at dde4c53 measured 622 ms startup, 0.332% idle CPU, 296.33 MiB idle RSS, 337.10 MiB peak RSS, 64 FPS and 32.4 ms interaction p95. The idle RSS goal missed. The 10,411,520-byte executable ships with an offline WebView2 installer, contributing to the 301,969,026-byte NSIS package. CI installed it and verified x64. The macOS 15 job was never allocated a runner. Subsequent checks use macOS 26 ARM64.
+
+macOS 26 ARM64, virtual Apple M1, 3 logical CPUs and 7 GiB, [run 49846986689](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/49846986689/job/153595565329) at d1b1edb measured 3,955 ms startup, 0.133% idle CPU, 198.67 MiB idle RSS, 237.42 MiB peak RSS, 60.69 FPS and 48 ms p95. Startup and idle RSS missed their targets. The 12,984,192-byte executable compressed into a 3,635,838-byte DMG. CI verified the checksum, mounted it and checked ARM64. Startup includes loading the instrumented release binary directly and waiting for WebKit. Profile a signed app launch on physical hardware before attributing the delay to a particular component.
+
+The Linux production build measured 15,322,536 bytes. Production sizes exclude instrumentation. These are unsigned test builds. Packaging checks do not verify signing, notarization, interactive setup screens or cold launches on end-user hardware.
+
+## Priorities before expanding the tool catalog
+
+1. Profile first launch and separate native initialization, webview startup, font loading and initial React paint on the supported devices.
+2. Record RSS alongside platform-private memory and shared pages, retaining whole-tree RSS for comparisons. Measure cancellation delays in high-bit-depth codecs with real files.
+3. Repeat the full scheduled workload on dedicated machines, including cold disk reads. Extend each platform JSON with full-workload results after reviewing variance. Keep the PR tests fast and the scheduled coverage intact.
