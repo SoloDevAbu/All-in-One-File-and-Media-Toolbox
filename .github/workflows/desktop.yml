@@ -4,6 +4,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
 
 permissions:
   contents: read
@@ -18,7 +20,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             bundle: nsis
             extension: exe
-          - os: macos-15
+          - os: macos-26
             target: aarch64-apple-darwin
             bundle: dmg
             extension: dmg
@@ -109,3 +111,36 @@ jobs:
           name: installer-${{ matrix.target }}
           path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }}
           if-no-files-found: error
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Measure production sizes and release workloads
+        env:
+          TARGET: ${{ matrix.target }}
+          FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          PERF_STABLE: ${{ vars.PERF_STABLE }}
+        run: |
+          set -eo pipefail
+          mkdir -p performance
+          python bench/test_regression.py
+          python -m pip install psutil==7.2.2
+          release="src-tauri/target/$TARGET/release"
+          suffix=""
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
+          # Record the production executable size before relinking with instrumentation.
+          wc -c < "$release/media-toolbox$suffix" > performance/production-bytes.txt
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target "$TARGET" --example workload --features custom-protocol
+          pnpm tauri build --target "$TARGET" --no-bundle --features native-smoke
+          extra=()
+          if [[ "$FULL" == true ]]; then extra+=(--full); fi
+          python bench/workloads.py "$release/examples/workload$suffix" performance/workloads.json "${extra[@]}"
+          python bench/native.py "$release/media-toolbox$suffix" 100 performance/native.json
+          if [[ "$FULL" == true ]]; then
+            python bench/native.py "$release/media-toolbox$suffix" 10000 performance/large.json
+          fi
+          python bench/check.py performance "$TARGET"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: performance-${{ matrix.target }}
+          path: performance/

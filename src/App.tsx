@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from "react"
+import {
+  lazy,
+  Suspense,
+  useMemo,
+  useSyncExternalStore,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import {
@@ -20,7 +28,6 @@ import {
 } from "lucide-react"
 import { tools, upcoming, categories, matches, type Tool } from "./catalog"
 import {
-  active,
   browserFiles,
   defaults,
   desktop,
@@ -29,10 +36,25 @@ import {
   validSettings,
   type Selection,
   type Options,
-  type Job,
   type Info,
 } from "./model"
-import { Preferences, Controls, Jobs, DropZone, FilesPanel } from "./Workspace"
+import { Preferences, DropZone, FilesPanel } from "./Workspace"
+import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
+import { clearPreviews } from "./previews"
+
+const loadJobs = () => import("./JobList")
+const loadControls = () => import("./Controls")
+// Browser previews can lose their local HTTP connection after initial load.
+if (!desktop) {
+  void loadJobs()
+  void loadControls()
+}
+const Jobs = lazy(loadJobs)
+const Controls = lazy(loadControls)
+function QueueBadge() {
+  const count = useSyncExternalStore(subscribe, jobCount)
+  return count > 0 ? <b>{count}</b> : null
+}
 
 type Page =
   | "Dashboard"
@@ -45,7 +67,7 @@ type Input = Info & { selected: boolean }
 export function mergeFiles(current: Input[], incoming: Info[]) {
   const map = new Map(current.map((f) => [f.path, f]))
   for (const file of incoming) map.set(file.path, { ...file, selected: true })
-  return [...map.values()]
+  return [...map.values()].slice(0, 16384)
 }
 
 export default function App() {
@@ -55,12 +77,9 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900)
   const [drag, setDrag] = useState(false)
   const [files, setFiles] = useState<Input[]>([])
-  const [jobs, setJobs] = useState<Job[]>([])
-  const [history, setHistory, historyError] = useLocal<Job[]>(
-    "history.v1",
-    [],
-    Array.isArray,
-  )
+  const historyError = useSyncExternalStore(subscribe, jobError)
+  const [discovering, setDiscovering] = useState(false)
+  const generation = useRef(0)
   const [settings, change, settingsError] = useLocal(
     "settings.v1",
     defaults,
@@ -72,7 +91,7 @@ export default function App() {
   const browse = useRef<HTMLInputElement>(null)
   const folder = useRef<HTMLInputElement>(null)
   const main = useRef<HTMLElement>(null)
-  const selected = files.filter((f) => f.selected)
+  const selected = useMemo(() => files.filter((f) => f.selected), [files])
   const tool = tools.find((t) => t.id === page)
   const isHome = page === "Dashboard"
   const isCategory = typeof page === "number"
@@ -84,7 +103,6 @@ export default function App() {
   const later = upcoming.filter((t) =>
     searching ? matches(query, t) : !isCategory || t.category === page,
   )
-  const count = jobs.filter(active).length
 
   function go(next: Page) {
     setError("")
@@ -119,21 +137,11 @@ export default function App() {
             setError("Wait for running jobs or cancel them before closing.")
           }),
           listen<boolean>("dragging", (e) => setDrag(e.payload)),
-          listen<Selection>("selection", (e) => receive(e.payload)),
-          listen<Job>("job", ({ payload: j }) => {
-            setJobs((old) =>
-              [j, ...old.filter((x) => x.id !== j.id)]
-                .sort((a, b) => b.id - a.id)
-                .filter((item, i) => i < 200 || active(item)),
-            )
-            if (!active(j))
-              setHistory((old) =>
-                [
-                  { ...j, id: Math.max(Date.now(), (old[0]?.id ?? 0) + 1) },
-                  ...old,
-                ].slice(0, 50),
-              )
+          listen<string | null>("selection", ({ payload }) => {
+            if (payload) fail(payload)
+            else void discover()
           }),
+          listen("jobs-ready", () => void drainJobs().catch(fail)),
         ]
       : []
     if (desktop)
@@ -146,10 +154,46 @@ export default function App() {
   useEffect(() => {
     if (desktop) invoke("configure", { limit: settings.limit }).catch(fail)
   }, [settings.limit])
+  async function discover() {
+    const current = ++generation.current
+    setDiscovering(true)
+    setError("")
+    let first = true
+    const errors: string[] = []
+    try {
+      while (current === generation.current) {
+        const page = await invoke<Selection & { more: boolean }>("read_inputs")
+        if (current !== generation.current) break
+        if (page.files.length) {
+          if (first) receive({ files: page.files, errors: [] })
+          else setFiles((old) => mergeFiles(old, page.files))
+          first = false
+        }
+        for (const error of page.errors)
+          if (errors.length < 5) errors.push(error)
+        if (!page.more) break
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      if (current === generation.current) setError(errors.join(" · "))
+    } catch (e) {
+      fail(e)
+    } finally {
+      if (current === generation.current) setDiscovering(false)
+    }
+  }
+  function remove(path?: string) {
+    if (!path) {
+      generation.current++
+      setDiscovering(false)
+      clearPreviews()
+    }
+    setFiles((old) => (path ? old.filter((f) => f.path !== path) : []))
+    if (desktop) invoke("release_inputs", { path: path ?? null }).catch(fail)
+  }
   function pick(isFolder: boolean) {
     if (desktop)
-      invoke<Selection>("choose_inputs", { folder: isFolder })
-        .then(receive)
+      invoke<boolean>("choose_inputs", { folder: isFolder })
+        .then((found) => found && void discover())
         .catch(fail)
     else (isFolder ? folder : browse).current?.click()
   }
@@ -160,9 +204,13 @@ export default function App() {
         .then(setDirectory)
         .catch(fail),
   }
-  async function submit(paths: string[], options: Options) {
+  async function submit(
+    paths: string[],
+    options: Options,
+    retryId: number | null = null,
+  ) {
     try {
-      await invoke("submit", { paths, options })
+      await invoke("submit", { paths, options, retryId })
       go("Processing Queue")
     } catch (e) {
       fail(e)
@@ -183,7 +231,10 @@ export default function App() {
         report,
         directory: report || tool.id === "convert" ? directory : null,
         suffix: settings.suffix,
-        overwrite: settings.overwrite && selected.length === 1,
+        overwrite:
+          settings.overwrite &&
+          selected.length === 1 &&
+          (report || tool.id === "convert"),
       },
     )
   }
@@ -198,7 +249,7 @@ export default function App() {
       >
         <Icon />
         <span>{label}</span>
-        {p === "Processing Queue" && count > 0 && <b>{count}</b>}
+        {p === "Processing Queue" && <QueueBadge />}
       </button>
     )
   }
@@ -327,6 +378,11 @@ export default function App() {
                 Local storage unavailable. Changes may be lost.
               </p>
             )}
+            {discovering && (
+              <small aria-busy="true" role="status">
+                Reading files…
+              </small>
+            )}
             {error && (
               <div className="row warning" role="alert">
                 {error}
@@ -344,6 +400,7 @@ export default function App() {
               (files.length ? (
                 <FilesPanel
                   files={files}
+                  selectedCount={selected.length}
                   pick={pick}
                   toggle={(path) =>
                     setFiles(
@@ -359,9 +416,7 @@ export default function App() {
                       ),
                     )
                   }
-                  remove={(path) =>
-                    setFiles(path ? files.filter((f) => f.path !== path) : [])
-                  }
+                  remove={remove}
                 />
               ) : (
                 <DropZone pick={pick} compact={!!tool} />
@@ -414,13 +469,19 @@ export default function App() {
                 )}
               </>
             ) : tool ? (
-              <Controls
-                {...destination}
-                settings={settings}
-                tool={tool.id}
-                ready={selected.length > 0 && selected.length <= 100}
-                run={run}
-              />
+              <Suspense fallback={null}>
+                <Controls
+                  {...destination}
+                  settings={settings}
+                  tool={tool.id}
+                  ready={
+                    !discovering &&
+                    selected.length > 0 &&
+                    selected.length <= 16384
+                  }
+                  run={run}
+                />
+              </Suspense>
             ) : page === "Settings" ? (
               <Preferences
                 settings={settings}
@@ -428,25 +489,28 @@ export default function App() {
                 {...destination}
               />
             ) : (
-              <Jobs
-                history={historyPage}
-                jobs={historyPage ? history : jobs}
-                clear={() =>
-                  historyPage
-                    ? setHistory([])
-                    : setJobs((old) => old.filter(active))
-                }
-                cancel={(id) => invoke("cancel", { id }).catch(fail)}
-                retry={(job) =>
-                  submit([job.source], {
-                    ...job.options,
-                    directory: job.options.directory ? directory : null,
-                    overwrite: false,
-                  })
-                }
-              />
+              <Suspense fallback={null}>
+                <Jobs
+                  history={historyPage}
+                  clear={() => clearJobs(historyPage)}
+                  cancel={(id) => invoke("cancel", { id }).catch(fail)}
+                  retry={(job) =>
+                    submit(
+                      [job.source],
+                      {
+                        ...job.options,
+                        directory: job.options.directory ? directory : null,
+                        overwrite: false,
+                      },
+                      job.id,
+                    )
+                  }
+                />
+              </Suspense>
             )}
-            {selected.length > 100 && tool && <p>Select at most 100 files.</p>}
+            {selected.length > 16384 && tool && (
+              <p>Select at most 16,384 files.</p>
+            )}
           </div>
         </main>
       </div>

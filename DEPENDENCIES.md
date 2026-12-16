@@ -9,6 +9,8 @@ The review used the resolved Cargo and pnpm manifests. The following licenses pe
 | image with JPEG, PNG and WebP features | MIT or Apache-2.0 |
 | RustCrypto md-5, sha1, sha2 | MIT or Apache-2.0 |
 | serde, serde_json, anyhow, tempfile, base64 | MIT or Apache-2.0 |
+| TanStack Virtual (React and core), imagesize, sysinfo | MIT |
+| psutil (benchmark runner only) | BSD-3-Clause |
 | same-file | Unlicense or MIT |
 | React, React DOM, Radix Slot, clsx, tailwind-merge | MIT |
 | class-variance-authority | Apache-2.0 |

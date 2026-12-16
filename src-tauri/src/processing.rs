@@ -1,11 +1,11 @@
-use crate::files::{decode, inspect, validate};
+use crate::files::{decode, inspect_selected, validate};
 use anyhow::{bail, ensure, Context, Result};
 use image::{DynamicImage, ImageFormat};
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::{
     fs::{self, File},
-    io::{Read, Write},
+    io::{BufWriter, Read, Write},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -109,7 +109,7 @@ pub fn registry(operation: Operation) -> Box<dyn Processor> {
 impl Processor for Information {
     fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut File>) -> Result<String> {
         ctx.step(25)?;
-        Ok(serde_json::to_string_pretty(&inspect(path)?)?)
+        Ok(serde_json::to_string_pretty(&inspect_selected(path)?)?)
     }
 }
 
@@ -117,7 +117,7 @@ fn digest<D: Digest>(path: &Path, ctx: &JobContext) -> Result<String> {
     let mut hash = D::new();
     let mut file = File::open(path)?;
     let meta = file.metadata()?;
-    let mut buffer = vec![0; 256 * 1024];
+    let mut buffer = vec![0; meta.len().clamp(1, 256 * 1024) as usize];
     let mut read = 0u64;
     let mut percent = 0;
     loop {
@@ -167,12 +167,16 @@ impl Processor for Convert {
         ctx.step(10)?;
         let img = decode(path)?;
         ctx.step(55)?;
-        let out = stage.context("Missing output")?;
+        let mut out = BufWriter::with_capacity(128 * 1024, stage.context("Missing output")?);
         let summary = format!("{} × {} px", img.width(), img.height());
         match self.0 {
-            Format::Png => img.write_to(out, ImageFormat::Png)?,
+            Format::Png => img.write_to(&mut out, ImageFormat::Png)?,
             Format::Webp => {
-                DynamicImage::ImageRgba8(img.into_rgba8()).write_to(out, ImageFormat::WebP)?
+                DynamicImage::ImageRgba8(img.into_rgba8()).write_to(&mut out, ImageFormat::WebP)?
+            }
+            Format::Jpg if !img.color().has_alpha() => {
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+                    .encode_image(&img.into_rgb8())?;
             }
             Format::Jpg => {
                 let mut rgb = image::RgbImage::new(img.width(), img.height());
@@ -182,9 +186,11 @@ impl Processor for Convert {
                         dst[i] = ((src[i] as u16 * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
                     }
                 }
-                image::codecs::jpeg::JpegEncoder::new_with_quality(out, 90).encode_image(&rgb)?;
+                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
+                    .encode_image(&rgb)?;
             }
         }
+        out.flush()?;
         Ok(summary)
     }
 }
@@ -228,7 +234,9 @@ fn publish(task: &Task, dir: &Path, ext: &str, mut stage: NamedTempFile) -> Resu
 
 pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     ctx.step(1)?;
-    validate(&task.source, false)?;
+    if !matches!(task.options.operation, Operation::Convert { .. }) {
+        validate(&task.source, false)?;
+    }
     task.options.validate()?;
     let tool = registry(task.options.operation);
     let dir = task

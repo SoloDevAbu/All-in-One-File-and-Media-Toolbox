@@ -86,7 +86,6 @@ aside {
   flex-direction: column;
   border-right: 1px solid var(--line);
   background: var(--surface);
-  transition: width 0.22s;
   overflow: hidden;
 }
 .brand,
@@ -288,7 +287,9 @@ main {
   max-width: 1280px;
   margin: auto;
   padding: 30px 4.2% 42px;
-  animation: in 0.22s ease-out;
+}
+.content .heading:has(button) {
+  animation: in 0.16s ease-out;
 }
 @keyframes in {
   from {
@@ -647,6 +648,15 @@ input[type="checkbox"] {
 }
 .link svg {
   width: 15px;
+}
+.fileList,
+.jobsList {
+  contain: layout paint;
+}
+.jobsList {
+  max-height: max(220px, calc(100dvh - 238px));
+  overflow: auto;
+  overflow-anchor: none;
 }
 .fileList {
   max-height: 34vh;

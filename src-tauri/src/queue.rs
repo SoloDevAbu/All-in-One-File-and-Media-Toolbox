@@ -1,6 +1,10 @@
-use crate::processing::{process, JobContext, Options, Output, Task};
+use crate::{
+    files::MAX_BATCH,
+    processing::{process, JobContext, Operation, Options, Output, Task},
+};
 use anyhow::{ensure, Result};
 use serde::Serialize;
+use std::time::{Duration, Instant};
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -27,19 +31,27 @@ struct Pending {
 #[derive(Default)]
 struct State {
     waiting: VecDeque<Pending>,
-    running: HashMap<u64, Arc<AtomicBool>>,
+    running: HashMap<u64, (Arc<AtomicBool>, bool)>,
+    workers: usize,
+    image_limit: usize,
+    refreshed: Option<Instant>,
     next: u64,
     limit: usize,
 }
 pub struct Queue {
     state: Mutex<State>,
+    cpu_limit: usize,
     notify: Box<dyn Fn(&Job) + Send + Sync>,
 }
 impl Queue {
     pub fn new(notify: impl Fn(&Job) + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
+            cpu_limit: std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .saturating_sub(1)
+                .clamp(1, 4),
             state: Mutex::new(State {
-                limit: 2,
+                limit: 1,
                 ..Default::default()
             }),
             notify: Box::new(notify),
@@ -51,16 +63,23 @@ impl Queue {
     }
     pub fn configure(self: &Arc<Self>, limit: usize) -> Result<()> {
         ensure!((1..=4).contains(&limit), "Concurrency must be 1–4");
-        self.state.lock().unwrap().limit = limit;
+        self.state.lock().unwrap().limit = limit.min(self.cpu_limit);
         self.dispatch();
         Ok(())
     }
     pub fn enqueue(self: &Arc<Self>, tasks: Vec<Task>) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         ensure!(
-            !tasks.is_empty() && tasks.len() + state.waiting.len() + state.running.len() <= 200,
-            "Queue accepts up to 200 active files"
+            !tasks.is_empty()
+                && tasks.len() + state.waiting.len() + state.running.len() <= MAX_BATCH,
+            "Queue accepts up to 16,384 active files"
         );
+        if tasks
+            .iter()
+            .any(|t| matches!(t.options.operation, Operation::Convert { .. }))
+        {
+            state.refresh_budget();
+        }
         for task in tasks {
             state.next += 1;
             let job = Job {
@@ -85,53 +104,104 @@ impl Queue {
             let mut pending = state.waiting.remove(index).unwrap();
             pending.job.status = "Cancelled";
             (self.notify)(&pending.job);
-        } else if let Some(flag) = state.running.get(&id) {
+        } else if let Some((flag, _)) = state.running.get(&id) {
             flag.store(true, Ordering::Release);
         }
     }
     fn dispatch(self: &Arc<Self>) {
         let mut state = self.state.lock().unwrap();
-        while state.running.len() < state.limit {
-            let Some(Pending { mut job, task }) = state.waiting.pop_front() else {
-                break;
-            };
-            let cancel = Arc::new(AtomicBool::new(false));
-            state.running.insert(job.id, cancel.clone());
+        let desired = state.limit.min(state.running.len() + state.waiting.len());
+        while state.workers < desired {
+            state.workers += 1;
             let queue = self.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                job.status = "Running";
-                let progress = |percent| {
-                    (queue.notify)(&Job {
-                        progress: percent,
-                        ..job.clone()
-                    })
-                };
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    process(
-                        &task,
-                        &JobContext {
-                            cancel: &cancel,
-                            progress: &progress,
-                        },
-                    )
-                }))
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("Processing interrupted")));
-                match result {
-                    Ok(output) => {
-                        job.output = Some(output);
-                        job.status = "Completed";
-                        job.progress = 100;
-                    }
-                    Err(_) if cancel.load(Ordering::Acquire) => job.status = "Cancelled",
-                    Err(error) => {
-                        job.status = "Failed";
-                        job.error = Some(format!("{error:#}"));
-                    }
-                }
-                (queue.notify)(&job);
-                queue.state.lock().unwrap().running.remove(&job.id);
-                queue.dispatch();
-            });
+            tauri::async_runtime::spawn_blocking(move || queue.worker());
         }
+    }
+    fn worker(&self) {
+        loop {
+            let (Pending { mut job, task }, cancel) = {
+                let mut state = self.state.lock().unwrap();
+                let Some(next) = state.next_task() else {
+                    state.workers -= 1;
+                    return;
+                };
+                next
+            };
+            let last = std::cell::Cell::new(None::<Instant>);
+            job.status = "Running";
+            let progress = |percent| {
+                if last
+                    .get()
+                    .is_some_and(|stamp| stamp.elapsed() < Duration::from_millis(80))
+                {
+                    return;
+                }
+                last.set(Some(Instant::now()));
+                (self.notify)(&Job {
+                    progress: percent,
+                    ..job.clone()
+                })
+            };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                process(
+                    &task,
+                    &JobContext {
+                        cancel: &cancel,
+                        progress: &progress,
+                    },
+                )
+            }))
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("Processing interrupted")));
+            match result {
+                Ok(output) => {
+                    job.output = Some(output);
+                    job.status = "Completed";
+                    job.progress = 100;
+                }
+                Err(_) if cancel.load(Ordering::Acquire) => job.status = "Cancelled",
+                Err(error) => {
+                    job.status = "Failed";
+                    job.error = Some(format!("{error:#}"));
+                }
+            }
+            (self.notify)(&job);
+            self.state.lock().unwrap().running.remove(&job.id);
+        }
+    }
+}
+
+impl State {
+    fn refresh_budget(&mut self) {
+        if self
+            .refreshed
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+        {
+            return;
+        }
+        let mut system = sysinfo::System::new();
+        system.refresh_memory();
+        // Reserve half of available RAM. Allow for codec buffers and orientation copies.
+        self.image_limit =
+            (system.available_memory() / (2 * 768 * 1024 * 1024)).clamp(1, 4) as usize;
+        self.refreshed = Some(Instant::now());
+    }
+    fn next_task(&mut self) -> Option<(Pending, Arc<AtomicBool>)> {
+        if self.running.len() >= self.limit {
+            return None;
+        }
+        let image = matches!(
+            self.waiting.front()?.task.options.operation,
+            Operation::Convert { .. }
+        );
+        if image {
+            self.refresh_budget();
+            if self.running.values().filter(|(_, image)| *image).count() >= self.image_limit {
+                return None;
+            }
+        }
+        let pending = self.waiting.pop_front()?;
+        let flag = Arc::new(AtomicBool::new(false));
+        self.running.insert(pending.job.id, (flag.clone(), image));
+        Some((pending, flag))
     }
 }

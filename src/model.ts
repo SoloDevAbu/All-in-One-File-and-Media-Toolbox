@@ -24,7 +24,6 @@ export type Info = {
   dimensions?: [number, number] | null
   image: boolean
   readonly?: boolean
-  preview?: string
 }
 export type Selection = { files: Info[]; errors: string[] }
 export type Options = {
@@ -99,8 +98,8 @@ export function fileName(path: string) {
 }
 export function browserFiles(files: File[]): Selection {
   const errors: string[] = []
-  if (files.length > 100)
-    return { files: [], errors: ["Choose up to 100 files at a time."] }
+  if (files.length > 16384)
+    return { files: [], errors: ["Choose up to 16,384 files at a time."] }
   return {
     errors,
     files: files.map((f) => ({

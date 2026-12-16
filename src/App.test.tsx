@@ -7,14 +7,14 @@ afterEach(() => {
   cleanup()
   localStorage.clear()
 })
-test("filtering and navigating the tool catalog", () => {
+test("filtering and navigating the tool catalog", async () => {
   render(<App />)
   fireEvent.change(screen.getByLabelText("Search all tools"), {
     target: { value: "sha-256" },
   })
   expect(screen.queryByText("Image Converter")).toBeNull()
   fireEvent.click(screen.getByText("Checksum Generator"))
-  expect(screen.getByRole("combobox").textContent).toContain("MD5")
+  expect((await screen.findByRole("combobox")).textContent).toContain("MD5")
 })
 test("invalid preferences cannot re-enable overwrite", () => {
   expect(validSettings({ ...defaults, suffix: "../" })).toBe(false)
@@ -25,7 +25,7 @@ test("duplicate selections collapse and limits apply", () => {
   const input = new File(["123"], "input.txt")
   const { files } = browserFiles([input, input])
   expect(mergeFiles([], files)).toHaveLength(1)
-  expect(browserFiles(Array(101).fill(input)).errors.length).toBe(1)
+  expect(browserFiles(Array(16385).fill(input)).errors.length).toBe(1)
   expect(size(1024)).toBe("1.0 KiB")
 })
 test("settings survive a remount", () => {

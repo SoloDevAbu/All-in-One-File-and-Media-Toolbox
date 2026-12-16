@@ -57,3 +57,29 @@ test("bundled dashboard and file selection work offline", async ({
   expect(errors).toEqual([])
   expect(external).toEqual([])
 })
+
+test("ten thousand inputs mount only visible rows and overscan", async ({
+  page,
+}) => {
+  await page.goto("/")
+  await page.getByText("Browse files").waitFor()
+  await page
+    .locator("input[type=file]")
+    .first()
+    .evaluate((input) => {
+      const transfer = new DataTransfer()
+      for (let i = 0; i < 10000; i++)
+        transfer.items.add(new File([], "sample-" + i + ".txt"))
+      ;(input as HTMLInputElement).files = transfer.files
+      input.dispatchEvent(new Event("change", { bubbles: true }))
+    })
+  await expect(page.getByText("10000 of 10000 selected")).toBeVisible()
+  const list = page.locator(".fileList")
+  await expect(list.getByTitle("Remove sample-0.txt")).toBeVisible()
+  await list.evaluate((node) => {
+    node.scrollTop = node.scrollHeight
+  })
+  await list.getByTitle("Remove sample-9999.txt").click()
+  await expect(page.getByText("9999 of 9999 selected")).toBeVisible()
+  expect(await list.locator(".file").count()).toBeLessThan(32)
+})
