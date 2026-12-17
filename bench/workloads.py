@@ -29,11 +29,14 @@ def run(binary, kind, n):
         reader.start()
         samples = []
         peak = 0
+        cpu = 0.0
         process = psutil.Process(proc.pid)
         started = time.monotonic()
         while proc.poll() is None:
             try:
                 mem = process.memory_info()
+                times = process.cpu_times()
+                cpu = max(cpu, times.user + times.system)
                 rss = mem.rss / MIB
                 peak = max(peak, rss, getattr(mem, "peak_wset", 0) / MIB)
                 if rss:
@@ -48,10 +51,14 @@ def run(binary, kind, n):
             raise RuntimeError((kind, n))
         reader.join()
         times = [ms for _, ms in marks]
-        assert len(times) == (5 if kind == "queue" else 1)
+        assert len(times) == (5 if kind in ("queue", "batch") else 1)
         ms = statistics.median(times)
-        result = {"ms": round(ms, 3), "peak_mib": round(peak, 2)}
-        if kind == "queue":
+        result = {
+            "ms": round(ms, 3),
+            "peak_mib": round(peak, 2),
+            "sampled_cpu_seconds": round(cpu, 3),
+        }
+        if kind in ("queue", "batch"):
             # Workloads rest for 150 ms after each cycle. Sample inside each rest.
             rests = [
                 min(r for t, r in samples if 0.02 <= t - mark <= 0.14)
@@ -83,10 +90,30 @@ if __name__ == "__main__":
         ("stream", 128 * MIB),
         ("image", 3840),
     ]
+    if not args.legacy:
+        cases.extend(
+            [
+                ("batch", 100),
+                ("pipeline", 3840),
+                ("preview", 1920),
+                ("image_cancel", 1920),
+                ("avif", 192),
+            ]
+        )
     if args.full:
         cases.extend([("stream", 1024 * MIB), ("stream", 10240 * MIB + 1)])
         if not args.legacy:
-            cases.extend([("queue", 1000), ("queue", 10000), ("image", 7680)])
+            cases.extend(
+                [
+                    ("queue", 1000),
+                    ("queue", 10000),
+                    ("image", 7680),
+                    ("batch", 1000),
+                    ("batch", 10000),
+                    ("pipeline", 7680),
+                    ("preview", 7680),
+                ]
+            )
     output = {}
     for kind, n in cases:
         name = f"{kind}_{n}"

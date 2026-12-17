@@ -103,3 +103,31 @@ The Linux production build measured 15,322,536 bytes. Production sizes exclude i
 1. Profile first launch and separate native initialization, webview startup, font loading and initial React paint on the supported devices.
 2. Record RSS alongside platform-private memory and shared pages, retaining whole-tree RSS for comparisons. Measure cancellation delays in high-bit-depth codecs with real files.
 3. Repeat the full scheduled workload on dedicated machines, including cold disk reads. Extend each platform JSON with full-workload results after reviewing variance. Keep the PR tests fast and the scheduled coverage intact.
+
+## Phase 2 image workloads
+
+Keep the existing platform JSON, limits and comparison rules. The same workflow now exercises the shared image recipe. Run both commands in Reproduce, with and without `--full` for the workload driver. All scenarios run in separate processes. The CPU field is sampled cumulative process CPU time in seconds, including setup, validation and cleanup. The elapsed column measures processing in the Rust driver. Queue times are medians across five cycles. Compare memory with identical fixtures and runner settings.
+
+| Workload | Elapsed | Sampled peak RSS | CPU seconds |
+| --- | ---: | ---: | ---: |
+| 100 small images | 57.8 ms | 4.57 MiB | 0.49 |
+| 1,000 small images | 602.8 ms | 5.80 MiB | 5.09 |
+| 10,000 small images | 5,296 ms | 17.81 MiB | 45.95 |
+| 4K combined pipeline | 362.8 ms | 67.48 MiB | 0.82 |
+| 8K combined pipeline | 1,576.6 ms | 225.18 MiB | 3.53 |
+| Ten 1920-wide previews | 523.1 ms | 15.04 MiB | 0.62 |
+| Ten 7680-wide previews | 1,091.7 ms | 125.74 MiB | 3.01 |
+| 192-wide AVIF pipeline | 281.7 ms | 4.37 MiB | 0.29 |
+
+Development sample on a shared Debian 13 x64 Cloud VM, Intel Xeon Platinum 8573C, five visible CPUs, four CPU quota and 32 GiB memory limit. These backend observations exclude the webview. The earlier Linux reference used AMD hardware. Use the target-specific Actions reports for platform comparisons. This table records a full suite during development before the final input checks and AVIF preview cap.
+
+- Each batch queues distinct 48 × 27 PNGs with four workers requested. Crop, flip, rotate and fit precede lossy WebP. The test verifies publication and removes each result between cycles. The largest batch sustained 1,888 files/s. Resting RSS settled at 17.81 MiB for the last three cycles. This is a small-file scheduling measurement. Large photos have very different costs.
+- The 4K and 8K pipelines use gradients, process a single file and decode the result to validate it. Preview measures a cold source followed by nine quality changes sharing the proxy. It excludes the 180 ms debounce and display time. The image cancellation test checks for leftover files after cancelling at decode completion. AVIF is slow even on a small fixture. It uses one thread, a 12 MP output cap and a smaller lossy preview. A running codec call must return before cancellation can take effect.
+- PRs include the 100-image batch, 4K pipeline, 1920-wide previews, AVIF and image cancellation. Full runs add 1,000 and 10,000 images, the 8K pipeline and 8K previews alongside every existing heavy workload. A full 10 GiB + 1 byte checksum used 3.33 MiB peak RSS against 2.87 MiB at 1 GiB.
+- The editor is a lazy chunk. Keep one proxy and reuse it for adjustments. Thumbnail and preview work share a single decoder slot outside the export pool. The existing 768 MiB per export estimate is a scheduling heuristic. Highly compressed inputs, transformed frames, trial outputs and codec scratch space can overlap. The release profile uses size optimization and link-time optimization, with explicit speed overrides for hot crates. CI tries LZMA for the Apple Silicon disk image and uses it only when smaller, before checksum and mount verification.
+
+### JPEG tuning against Phase 1.1
+
+The initial size-optimized build slowed the existing 4K PNG-to-JPEG case. Because image-rs generates JPEG loops for the caller's concrete pixel and writer types, optimizing the image dependency alone left those loops optimized for size. The local `src-tauri/jpeg` crate exposes two non-generic functions over borrowed RGB and RGBA buffers. Cargo builds just that adapter at optimization level 3. It adds no external codec.
+
+On the Intel VM above, alternating release workload binaries three times each gave medians of 170 ms for 180fd9b, 512 ms for the initial Phase 2 build and 201 ms with this adapter. The isolated workload executable grew from 5,073,112 to 5,078,904 bytes. A repeat with different ordering measured 174 ms for Phase 1.1 and 197 ms with the adapter. Optimizing the entire application crate achieved 169 ms in one trial but grew the workload binary to 7,154,984 bytes. These are noisy comparisons and workload binaries exclude the desktop UI. Keep watching conversion time alongside the platform package sizes in CI.

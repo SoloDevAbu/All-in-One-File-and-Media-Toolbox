@@ -24,10 +24,12 @@ export type Info = {
   dimensions?: [number, number] | null
   image: boolean
   readonly?: boolean
+  local?: File
 }
 export type Selection = { files: Info[]; errors: string[] }
 export type Options = {
   operation:
+    | { tool: "image"; edit: import("./images/recipe").Recipe }
     | { tool: "info" }
     | { tool: "convert"; format: string }
     | { tool: "checksum"; algorithm: string }
@@ -42,7 +44,12 @@ export type Job = {
   options: Options
   progress: number
   status: "Queued" | "Running" | "Completed" | "Cancelled" | "Failed"
-  output?: { path: string | null; value: string }
+  output?: {
+    path: string | null
+    value: string
+    input_bytes?: number
+    output_bytes?: number
+  }
   error?: string
 }
 export const active = (job: Job) =>
@@ -104,6 +111,7 @@ export function browserFiles(files: File[]): Selection {
     errors,
     files: files.map((f) => ({
       name: f.name,
+      local: f,
       path: f.webkitRelativePath || f.name,
       size: f.size,
       modified: f.lastModified / 1000,

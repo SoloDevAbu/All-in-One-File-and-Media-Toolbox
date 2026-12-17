@@ -1,6 +1,6 @@
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::{DynamicImage, ImageDecoder, ImageFormat, Limits};
+use image::{DynamicImage, ImageFormat};
 use serde::Serialize;
 use std::{
     fs::{self, File},
@@ -10,7 +10,7 @@ use std::{
 };
 
 pub const MAX_BATCH: usize = 16_384;
-const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
+pub const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 
 pub fn validate(path: &Path, directory: bool) -> Result<()> {
     ensure!(path.is_absolute(), "Choose an absolute local path");
@@ -82,11 +82,26 @@ pub fn inspect_selected(path: &Path) -> Result<Info> {
     let mut bytes = Vec::new();
     (&mut file).take(32).read_to_end(&mut bytes)?;
     let detected = image::guess_format(&bytes).ok();
-    let image = matches!(
-        detected,
-        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
-    );
+    let svg = crate::imaging::svg_hint(path, &bytes);
+    let avif = crate::imaging::avif_hint(&bytes);
+
+    let image = svg
+        || avif
+        || matches!(
+            detected,
+            Some(
+                ImageFormat::Jpeg
+                    | ImageFormat::Png
+                    | ImageFormat::WebP
+                    | ImageFormat::Tiff
+                    | ImageFormat::Ico
+                    | ImageFormat::Bmp
+                    | ImageFormat::Avif
+            )
+        );
     let format = match detected {
+        _ if svg => "SVG".into(),
+        _ if avif => "AVIF".into(),
         Some(f) => f
             .extensions_str()
             .first()
@@ -102,9 +117,17 @@ pub fn inspect_selected(path: &Path) -> Result<Info> {
     };
     let dimensions = if image && meta.len() <= IMAGE_BYTES {
         file.rewind()?;
-        imagesize::reader_size(BufReader::new(file))
-            .ok()
-            .map(|size| (size.width as u32, size.height as u32))
+        if avif {
+            heifer::read_info_reader(BufReader::new(file))
+                .ok()
+                .map(|i| (i.width, i.height))
+        } else if svg {
+            None
+        } else {
+            imagesize::reader_size(BufReader::new(file))
+                .ok()
+                .map(|size| (size.width as u32, size.height as u32))
+        }
     } else {
         None
     };
@@ -129,47 +152,7 @@ pub fn inspect_selected(path: &Path) -> Result<Info> {
 }
 
 pub fn decode(path: &Path) -> Result<DynamicImage> {
-    validate(path, false)?;
-    let file = File::open(path)?;
-    ensure!(
-        file.metadata()?.len() <= IMAGE_BYTES,
-        "Image exceeds 64 MiB"
-    );
-    let mut reader = BufReader::with_capacity(64 * 1024, file);
-    let mut header = [0; 12];
-    reader
-        .read_exact(&mut header)
-        .context("Truncated image header")?;
-    reader.rewind()?;
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(320 * 1024 * 1024);
-    limits.max_image_width = Some(16384);
-    limits.max_image_height = Some(16384);
-    let mut decoder: Box<dyn ImageDecoder> =
-        match image::guess_format(&header).context("Unrecognized image header")? {
-            ImageFormat::Png => {
-                let decoder = image::codecs::png::PngDecoder::with_limits(reader, limits.clone())?;
-                ensure!(!decoder.is_apng()?, "Animated PNG is unsupported");
-                Box::new(decoder)
-            }
-            ImageFormat::WebP => {
-                let decoder = image::codecs::webp::WebPDecoder::new(reader)?;
-                ensure!(!decoder.has_animation(), "Animated WebP is unsupported");
-                Box::new(decoder)
-            }
-            ImageFormat::Jpeg => Box::new(image::codecs::jpeg::JpegDecoder::new(reader)?),
-            _ => bail!("Choose a JPG, PNG or WebP image"),
-        };
-    decoder.set_limits(limits)?;
-    let (w, h) = decoder.dimensions();
-    ensure!(
-        w as u64 * h as u64 <= 36_000_000,
-        "Image exceeds 36 megapixels"
-    );
-    let orientation = decoder.orientation()?;
-    let mut decoded = DynamicImage::from_decoder(decoder)?;
-    decoded.apply_orientation(orientation);
-    Ok(decoded)
+    Ok(crate::imaging::read_image(path, false)?.pixels)
 }
 
 pub fn thumbnail(path: &Path) -> Result<String> {

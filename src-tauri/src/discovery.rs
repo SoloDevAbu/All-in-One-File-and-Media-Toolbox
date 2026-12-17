@@ -1,6 +1,6 @@
 use media_toolbox::files::{self, Info, MAX_BATCH};
 use serde::Serialize;
-use std::{collections::HashSet, fs, io, path::PathBuf, sync::Mutex};
+use std::{collections::HashMap, io, path::PathBuf, sync::Mutex};
 
 type Paths = Box<dyn Iterator<Item = io::Result<PathBuf>> + Send>;
 const PAGE: usize = 256;
@@ -8,6 +8,7 @@ const PAGE: usize = 256;
 #[derive(Default)]
 pub struct Discovery {
     paths: Option<Paths>,
+    root: Option<PathBuf>,
     scanned: usize,
     found: usize,
 }
@@ -24,28 +25,34 @@ impl Discovery {
         if paths.len() > MAX_BATCH {
             return Err("Select at most 16,384 files at once".into());
         }
-        self.start(Box::new(paths.into_iter().map(Ok)))
+        self.start(Box::new(paths.into_iter().map(Ok)), None)
     }
-    pub fn folder(&mut self, path: PathBuf) -> Result<(), String> {
-        let entries = fs::read_dir(path).map_err(|e| e.to_string())?;
-        self.start(Box::new(entries.filter_map(|entry| {
-            match entry.and_then(|item| Ok((item.file_type()?, item.path()))) {
-                Ok((kind, path)) if kind.is_file() => Some(Ok(path)),
+    pub fn folder(&mut self, path: PathBuf, recursive: bool) -> Result<(), String> {
+        let root = files::selected(&path, true).map_err(|e| e.to_string())?;
+        let entries = walkdir::WalkDir::new(&root)
+            .max_depth(if recursive { usize::MAX } else { 1 })
+            .max_open(8)
+            .into_iter();
+        self.start(
+            Box::new(entries.filter_map(|entry| match entry {
+                Ok(item) if item.file_type().is_file() => Some(Ok(item.into_path())),
                 Ok(_) => None,
-                Err(e) => Some(Err(e)),
-            }
-        })))
+                Err(e) => Some(Err(io::Error::from(e))),
+            })),
+            Some(root),
+        )
     }
-    fn start(&mut self, paths: Paths) -> Result<(), String> {
+    fn start(&mut self, paths: Paths, root: Option<PathBuf>) -> Result<(), String> {
         if self.paths.is_some() {
             return Err("Finish the current selection first".into());
         }
         self.scanned = 0;
         self.found = 0;
         self.paths = Some(paths);
+        self.root = root;
         Ok(())
     }
-    pub fn read(&mut self, inputs: &Mutex<HashSet<PathBuf>>) -> Selection {
+    pub fn read(&mut self, inputs: &Mutex<HashMap<PathBuf, PathBuf>>) -> Selection {
         let mut page = Selection {
             files: vec![],
             errors: vec![],
@@ -78,13 +85,18 @@ impl Discovery {
             match files::selected(&path, false).and_then(|path| files::inspect_selected(&path)) {
                 Ok(info) => {
                     let mut known = inputs.lock().unwrap();
-                    if known.len() >= MAX_BATCH && !known.contains(&info.path) {
+                    if known.len() >= MAX_BATCH && !known.contains_key(&info.path) {
                         self.paths = None;
                         page.errors
                             .push("Clear files before adding more (16,384 maximum)".into());
                         return page;
                     }
-                    known.insert(info.path.clone());
+                    let relative = self
+                        .root
+                        .as_ref()
+                        .and_then(|root| info.path.parent()?.strip_prefix(root).ok())
+                        .unwrap_or_else(|| std::path::Path::new(""));
+                    known.insert(info.path.clone(), relative.to_path_buf());
                     self.found += 1;
                     page.files.push(info);
                 }
@@ -102,6 +114,23 @@ impl Discovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    #[test]
+    fn recursive_folder_grants_relative_parent() {
+        let root = tempfile::tempdir().unwrap();
+        let child = root.path().join("子");
+        fs::create_dir(&child).unwrap();
+        fs::write(child.join("test.png"), b"test").unwrap();
+        let mut discovery = Discovery::default();
+        let inputs = Mutex::default();
+        discovery.folder(root.path().to_owned(), true).unwrap();
+        let page = discovery.read(&inputs);
+        assert_eq!(page.files.len(), 1);
+        assert_eq!(
+            inputs.lock().unwrap()[&page.files[0].path],
+            PathBuf::from("子")
+        );
+    }
     #[test]
     fn pages_stop_at_capacity_and_ignore_subdirectories() {
         let dir = tempfile::tempdir().unwrap();
@@ -111,7 +140,7 @@ mod tests {
         }
         let mut discovery = Discovery::default();
         let inputs = Mutex::default();
-        discovery.folder(dir.path().to_owned()).unwrap();
+        discovery.folder(dir.path().to_owned(), false).unwrap();
         assert!(discovery.files(vec![]).is_err());
         let page = discovery.read(&inputs);
         assert_eq!(page.files.len(), PAGE);

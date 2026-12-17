@@ -13,6 +13,8 @@ import {
   Fingerprint,
   FileSearch,
   Shrink,
+  Crop,
+  Scaling,
   Scissors,
   FileStack,
   FileArchive,
@@ -39,7 +41,7 @@ export const tools = [
   {
     id: "convert",
     title: "Image Converter",
-    description: "Convert between JPG, PNG and WebP.",
+    description: "Convert JPG, PNG, WebP, AVIF, BMP, TIFF, ICO and SVG.",
     icon: ImagePlus,
     color: "purple",
     category: 0,
@@ -60,10 +62,33 @@ export const tools = [
     color: "green",
     category: 6,
   },
+  {
+    id: "compress",
+    title: "Image Compressor",
+    description: "Reduce file size with quality or target size controls.",
+    icon: Shrink,
+    color: "orange",
+    category: 0,
+  },
+  {
+    id: "resize",
+    title: "Image Resizer",
+    description: "Resize by pixels, percentage or a preset.",
+    icon: Scaling,
+    color: "blue",
+    category: 0,
+  },
+  {
+    id: "crop",
+    title: "Crop & Transform",
+    description: "Crop, rotate, straighten and flip images.",
+    icon: Crop,
+    color: "pink",
+    category: 0,
+  },
 ] as const
 export type Tool = (typeof tools)[number]["id"]
 export const upcoming = [
-  { title: "Image Compressor", category: 0, icon: Shrink, color: "purple" },
   { title: "Video Trimmer", category: 1, icon: Scissors, color: "orange" },
   { title: "Audio Converter", category: 2, icon: AudioLines, color: "pink" },
   { title: "Merge PDFs", category: 3, icon: FileStack, color: "orange" },

@@ -51,7 +51,7 @@ jobs:
       - name: Rust
         working-directory: src-tauri
         run: |
-          cargo fmt --check
+          cargo fmt --all --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked 2>&1 | tee ../reports/rust.log
       - name: Check the native webview and Rust bridge
@@ -81,10 +81,16 @@ jobs:
           $bytes = [System.IO.File]::ReadAllBytes($binary)
           $offset = [BitConverter]::ToInt32($bytes, 60)
           if ([BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x8664) { throw "Expected x64" }
-      - name: Verify DMG checksum
+      - name: Compress Apple Silicon disk image and verify DMG checksum
         if: runner.os == 'macOS'
         run: |
           dmg=(src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          # ULMO (LZMA) is supported by every macOS release for Apple Silicon.
+          compact="$RUNNER_TEMP/compact.dmg"
+          hdiutil convert "${dmg[0]}" -format ULMO -o "$compact"
+          if [[ $(stat -f %z "$compact") -lt $(stat -f %z "${dmg[0]}") ]]; then
+            mv "$compact" "${dmg[0]}"
+          fi
           hdiutil verify "${dmg[0]}" || { echo "::error::DMG checksum verification failed"; exit 1; }
           echo "DMG_PATH=${dmg[0]}" >> "$GITHUB_ENV"
       - name: Mount DMG and check ARM64 app bundle

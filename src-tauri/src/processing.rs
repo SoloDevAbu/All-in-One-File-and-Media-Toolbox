@@ -1,4 +1,5 @@
 use crate::files::{decode, inspect_selected, validate};
+use crate::imaging::Recipe;
 use anyhow::{bail, ensure, Context, Result};
 use image::{DynamicImage, ImageFormat};
 use serde::{Deserialize, Serialize};
@@ -30,12 +31,13 @@ pub enum Format {
     Png,
     Webp,
 }
-#[derive(Deserialize, Serialize, Debug, Clone, Copy)]
+#[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Operation {
     Info,
     Checksum { algorithm: Algorithm },
     Convert { format: Format },
+    Image { edit: Box<Recipe> },
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -57,6 +59,9 @@ impl Options {
                     .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)),
             "Use up to 32 letters, digits, hyphens or underscores"
         );
+        if let Operation::Image { edit } = &self.operation {
+            edit.validate()?;
+        }
         if let Some(dir) = &self.directory {
             validate(dir, true)?;
         }
@@ -73,6 +78,8 @@ pub struct Task {
 #[derive(Default, Serialize, Clone, Debug)]
 pub struct Output {
     pub value: String,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
     pub path: Option<PathBuf>,
 }
 
@@ -81,7 +88,7 @@ pub struct JobContext<'a> {
     pub progress: &'a dyn Fn(u8),
 }
 impl JobContext<'_> {
-    fn step(&self, percent: u8) -> Result<()> {
+    pub(crate) fn step(&self, percent: u8) -> Result<()> {
         ensure!(!self.cancel.load(Ordering::Acquire), "Cancelled");
         (self.progress)(percent);
         Ok(())
@@ -101,6 +108,7 @@ struct Convert(Format);
 
 pub fn registry(operation: Operation) -> Box<dyn Processor> {
     match operation {
+        Operation::Image { edit } => edit,
         Operation::Info => Box::new(Information),
         Operation::Checksum { algorithm } => Box::new(Checksum(algorithm)),
         Operation::Convert { format } => Box::new(Convert(format)),
@@ -175,8 +183,7 @@ impl Processor for Convert {
                 DynamicImage::ImageRgba8(img.into_rgba8()).write_to(&mut out, ImageFormat::WebP)?
             }
             Format::Jpg if !img.color().has_alpha() => {
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
-                    .encode_image(&img.into_rgb8())?;
+                toolbox_jpeg::rgb(&mut out, &img.into_rgb8(), 90)?;
             }
             Format::Jpg => {
                 let mut rgb = image::RgbImage::new(img.width(), img.height());
@@ -186,8 +193,7 @@ impl Processor for Convert {
                         dst[i] = ((src[i] as u16 * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
                     }
                 }
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
-                    .encode_image(&rgb)?;
+                toolbox_jpeg::rgb(&mut out, &rgb, 90)?;
             }
         }
         out.flush()?;
@@ -201,7 +207,10 @@ fn publish(task: &Task, dir: &Path, ext: &str, mut stage: NamedTempFile) -> Resu
         .file_stem()
         .and_then(|s| s.to_str())
         .context("Invalid filename")?;
-    let base = format!("{}{}", stem, task.options.suffix);
+    let base = match &task.options.operation {
+        Operation::Image { edit } => edit.stem(stem, &task.options.suffix)?,
+        _ => format!("{}{}", stem, task.options.suffix),
+    };
     for n in 0..10000 {
         let name = if n == 0 {
             format!("{base}.{ext}")
@@ -238,12 +247,31 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
         validate(&task.source, false)?;
     }
     task.options.validate()?;
-    let tool = registry(task.options.operation);
+    let tool = registry(task.options.operation.clone());
     let dir = task
         .options
         .directory
         .as_deref()
         .unwrap_or(task.source.parent().context("Invalid input")?);
+    let mut output_dir = dir.to_path_buf();
+    if let Operation::Image { edit } = &task.options.operation {
+        if task.options.directory.is_some() && edit.keep_folders {
+            for part in edit.relative.components() {
+                ensure!(
+                    matches!(part, std::path::Component::Normal(_)),
+                    "Invalid folder name"
+                );
+                output_dir.push(part);
+                match fs::create_dir(&output_dir) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(e.into()),
+                }
+                validate(&output_dir, true)?;
+            }
+        }
+    }
+    let dir = output_dir.as_path();
     let ext = tool.extension().or({
         if task.options.report {
             Some(match task.options.operation {
@@ -270,7 +298,17 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     } else {
         None
     };
-    Ok(Output { value, path })
+    let input_bytes = task.source.metadata().map_or(0, |m| m.len());
+    let output_bytes = path
+        .as_ref()
+        .and_then(|p| p.metadata().ok())
+        .map_or(0, |m| m.len());
+    Ok(Output {
+        value,
+        path,
+        input_bytes,
+        output_bytes,
+    })
 }
 
 #[cfg(test)]

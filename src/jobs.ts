@@ -24,6 +24,33 @@ const failed = new Set<number>()
 export const hasFailures = () => failed.size > 0
 const finished = new Set<number>()
 let order: number[] = []
+const summary = {
+  count: 0,
+  completed: 0,
+  failed: 0,
+  cancelled: 0,
+  progress: 0,
+  input: 0,
+  output: 0,
+}
+export const imageSummary = () => summary
+function tally(job: Job, delta: number) {
+  if (job.options.operation.tool !== "image") return
+  summary.count += delta
+  summary.progress += delta * (active(job) ? job.progress : 100)
+  if (job.status === "Failed") summary.failed += delta
+  if (job.status === "Cancelled") summary.cancelled += delta
+  if (job.status === "Completed") {
+    summary.completed += delta
+    summary.input += delta * (job.output?.input_bytes ?? 0)
+    summary.output += delta * (job.output?.output_bytes ?? 0)
+  }
+}
+function discard(id: number) {
+  const job = records.get(id)
+  if (job) tally(job, -1)
+  records.delete(id)
+}
 let storageError = false
 const notify = () => {
   version++
@@ -51,7 +78,7 @@ export function clearJobs(past: boolean) {
     history = []
     persist()
   } else {
-    for (const id of finished) records.delete(id)
+    for (const id of finished) discard(id)
     finished.clear()
     failed.clear()
     order = order.filter((id) => records.has(id))
@@ -68,6 +95,8 @@ export function applyJobs(jobs: Job[], more: boolean) {
     const old = records.get(job.id)
     if (!old) order.push(job.id)
     if (old && active(old)) outstanding--
+    if (old) tally(old, -1)
+    tally(job, 1)
     records.set(job.id, job)
     if (active(job)) outstanding++
     else {
@@ -83,7 +112,7 @@ export function applyJobs(jobs: Job[], more: boolean) {
   if (finished.size > 16384) {
     for (const id of finished) {
       if (finished.size <= 15000) break
-      records.delete(id)
+      discard(id)
       finished.delete(id)
       failed.delete(id)
     }

@@ -43,12 +43,15 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 
 const loadJobs = () => import("./JobList")
+const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
   void loadJobs()
+  void loadEditor()
   void loadControls()
 }
+const Editor = lazy(loadEditor)
 const Jobs = lazy(loadJobs)
 const Controls = lazy(loadControls)
 function QueueBadge() {
@@ -190,9 +193,9 @@ export default function App() {
     setFiles((old) => (path ? old.filter((f) => f.path !== path) : []))
     if (desktop) invoke("release_inputs", { path: path ?? null }).catch(fail)
   }
-  function pick(isFolder: boolean) {
+  function pick(isFolder: boolean, recursive = false) {
     if (desktop)
-      invoke<boolean>("choose_inputs", { folder: isFolder })
+      invoke<boolean>("choose_inputs", { folder: isFolder, recursive })
         .then((found) => found && void discover())
         .catch(fail)
     else (isFolder ? folder : browse).current?.click()
@@ -221,20 +224,15 @@ export default function App() {
     const operation: Options["operation"] =
       tool.id === "checksum"
         ? { tool: "checksum", algorithm: value }
-        : tool.id === "convert"
-          ? { tool: "convert", format: value }
-          : { tool: "info" }
+        : { tool: "info" }
     void submit(
       selected.map((f) => f.path),
       {
         operation,
         report,
-        directory: report || tool.id === "convert" ? directory : null,
+        directory: report ? directory : null,
         suffix: settings.suffix,
-        overwrite:
-          settings.overwrite &&
-          selected.length === 1 &&
-          (report || tool.id === "convert"),
+        overwrite: settings.overwrite && selected.length === 1 && report,
       },
     )
   }
@@ -258,6 +256,21 @@ export default function App() {
     : isCategory
       ? categories[page].name
       : (tool?.title ?? page)
+  const toggle = (path?: string) =>
+    setFiles(
+      files.map((f) =>
+        path
+          ? f.path === path
+            ? { ...f, selected: !f.selected }
+            : f
+          : {
+              ...f,
+              selected: selected.length !== files.length,
+            },
+      ),
+    )
+
+  const editing = !searching && tool?.category === 0
   const historyPage = page === "Processing History"
   return (
     <div
@@ -361,7 +374,10 @@ export default function App() {
           </button>
         </header>
         <main ref={main}>
-          <div className="content" key={searching ? "search" : page}>
+          <div
+            className={editing ? "content editing" : "content"}
+            key={searching ? "search" : page}
+          >
             <div className="row heading">
               {!searching && tool && (
                 <button
@@ -396,26 +412,14 @@ export default function App() {
               </div>
             )}
             {!searching &&
+              !editing &&
               (isHome || tool || (isCategory && available.length > 0)) &&
               (files.length ? (
                 <FilesPanel
                   files={files}
                   selectedCount={selected.length}
                   pick={pick}
-                  toggle={(path) =>
-                    setFiles(
-                      files.map((f) =>
-                        path
-                          ? f.path === path
-                            ? { ...f, selected: !f.selected }
-                            : f
-                          : {
-                              ...f,
-                              selected: selected.length !== files.length,
-                            },
-                      ),
-                    )
-                  }
+                  toggle={toggle}
                   remove={remove}
                 />
               ) : (
@@ -468,6 +472,32 @@ export default function App() {
                   </p>
                 )}
               </>
+            ) : tool?.category === 0 ? (
+              <Suspense fallback={null}>
+                <Editor
+                  tool={tool.id}
+                  files={files}
+                  selected={selected.length}
+                  busy={discovering}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  settings={settings}
+                  {...destination}
+                  submit={(edit) =>
+                    void submit(
+                      selected.map((f) => f.path),
+                      {
+                        operation: { tool: "image", edit },
+                        directory,
+                        report: false,
+                        overwrite: settings.overwrite && selected.length === 1,
+                        suffix: settings.suffix,
+                      },
+                    )
+                  }
+                />
+              </Suspense>
             ) : tool ? (
               <Suspense fallback={null}>
                 <Controls

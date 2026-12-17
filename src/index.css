@@ -820,3 +820,5 @@ dt {
     animation: none !important;
   }
 }
+
+.imageTotals progress{margin:10px 0;width:100%;accent-color:var(--accent)}

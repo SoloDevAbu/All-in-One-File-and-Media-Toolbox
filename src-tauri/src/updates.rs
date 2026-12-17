@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 pub struct Updates {
     order: VecDeque<u64>,
     latest: HashMap<u64, Job>,
-    retry: HashMap<u64, PathBuf>,
+    retry: HashMap<u64, (PathBuf, PathBuf, usize)>,
     retry_order: VecDeque<u64>,
 }
 
@@ -19,7 +19,14 @@ pub struct Page {
 
 impl Updates {
     pub fn can_retry(&self, id: u64, path: &Path) -> bool {
-        self.retry.get(&id).is_some_and(|original| original == path)
+        self.retry
+            .get(&id)
+            .is_some_and(|(original, _, _)| original == path)
+    }
+    pub fn placement(&self, id: u64) -> Option<(PathBuf, usize)> {
+        self.retry
+            .get(&id)
+            .map(|(_, folder, index)| (folder.clone(), *index))
     }
     pub fn len(&self) -> usize {
         self.order.len()
@@ -27,7 +34,14 @@ impl Updates {
     // Only the empty -> nonempty transition needs to wake the webview.
     pub fn push(&mut self, job: &Job) -> bool {
         if matches!(job.status, "Failed" | "Cancelled") {
-            self.retry.insert(job.id, job.source.clone());
+            let (folder, index) = match &job.options.operation {
+                media_toolbox::processing::Operation::Image { edit } => {
+                    (edit.relative.clone(), edit.index)
+                }
+                _ => (PathBuf::new(), 1),
+            };
+            self.retry
+                .insert(job.id, (job.source.clone(), folder, index));
             self.retry_order.push_back(job.id);
             if self.retry_order.len() > MAX_BATCH {
                 self.retry.remove(&self.retry_order.pop_front().unwrap());
