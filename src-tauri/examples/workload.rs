@@ -1,5 +1,6 @@
 //! Release-only fixture driver. All data is confined to a fresh temporary directory.
 use media_toolbox::{
+    imaging::{Codec, Crop, Mode, PreviewCache, Recipe, Resize},
     processing::{process, Algorithm, Format, JobContext, Operation, Options, Task},
     queue::Queue,
 };
@@ -27,6 +28,39 @@ fn main() -> anyhow::Result<()> {
                 format: Format::Jpg,
             };
         }
+        "batch" | "pipeline" | "preview" | "image_cancel" | "avif" => {
+            let w = if scenario == "batch" { 48 } else { n as u32 };
+            image::RgbImage::from_fn(w, w * 9 / 16, |x, y| {
+                image::Rgb([(x / 4) as u8, (y / 2) as u8, (x + y) as u8])
+            })
+            .save(&path)?;
+            let edit = Recipe {
+                format: if scenario == "avif" {
+                    Codec::Avif
+                } else {
+                    Codec::Webp
+                },
+                crop: Some(Crop {
+                    x: 0,
+                    y: 0,
+                    width: w * 3 / 4,
+                    height: w / 2,
+                }),
+                flip_x: true,
+                angle: 90.,
+                resize: Some(Resize {
+                    mode: Mode::Fit,
+                    width: 1024,
+                    height: 1024,
+                    percent: 100.,
+                    no_upscale: true,
+                }),
+                ..Recipe::default()
+            };
+            operation = Operation::Image {
+                edit: Box::new(edit),
+            };
+        }
         "queue" => fs::write(&path, [42; 4096])?,
         "stream" | "cancel" => File::create(&path)?.set_len(n)?,
         _ => panic!("unknown workload"),
@@ -46,17 +80,21 @@ fn main() -> anyhow::Result<()> {
     let context = JobContext {
         cancel: &cancel,
         progress: &|p| {
-            if scenario == "cancel" && p >= 5 {
+            if (scenario == "cancel" && p >= 5) || (scenario == "image_cancel" && p >= 30) {
                 cancel.store(true, Ordering::Release);
             }
         },
     };
     let mut queued = Vec::new();
-    if scenario == "queue" {
+    if matches!(scenario.as_str(), "queue" | "batch") {
         for i in 0..n {
             let mut input = task.clone();
             let name = dir.path().join(format!("{i}.bin"));
-            fs::write(&name, [42; 4096])?;
+            if scenario == "batch" {
+                fs::copy(&path, &name)?;
+            } else {
+                fs::write(&name, [42; 4096])?;
+            }
             input.source = name.canonicalize()?;
             queued.push(input);
         }
@@ -68,16 +106,37 @@ fn main() -> anyhow::Result<()> {
         }
     });
     queue.configure(4)?;
-    for cycle in 0..if scenario == "queue" { 5 } else { 1 } {
+    for cycle in 0..if matches!(scenario.as_str(), "queue" | "batch") {
+        5
+    } else {
+        1
+    } {
         let start = Instant::now();
         match scenario.as_str() {
-            "queue" => {
+            "queue" | "batch" => {
                 queue.enqueue(queued.clone())?;
                 for _ in 0..n {
                     assert_eq!(receive.recv_timeout(Duration::from_secs(90))?, "Completed");
                 }
             }
-            "cancel" => {
+            "pipeline" | "avif" => {
+                let result = process(&task, &context)?;
+                let output = media_toolbox::files::decode(&result.path.unwrap())?;
+                assert_eq!(output.height(), 1024.min(n as u32 * 3 / 4));
+                assert!(result.output_bytes > 0);
+            }
+            "preview" => {
+                let mut cache = PreviewCache::default();
+                let Operation::Image { mut edit } = task.options.operation.clone() else {
+                    unreachable!()
+                };
+                for quality in 70..80 {
+                    edit.quality = quality;
+                    let result = cache.preview(&task.source, &edit, &context)?;
+                    assert!(result.after.len() < 6 * 1024 * 1024);
+                }
+            }
+            "cancel" | "image_cancel" => {
                 assert!(process(&task, &context).is_err() && cancel.load(Ordering::Acquire));
                 assert_eq!(fs::read_dir(dir.path())?.count(), 1);
             }
@@ -107,8 +166,15 @@ fn main() -> anyhow::Result<()> {
             "{}",
             serde_json::json!({"cycle":cycle,"ms":start.elapsed().as_secs_f64()*1000.0})
         );
-        if scenario == "queue" {
+        if matches!(scenario.as_str(), "queue" | "batch") {
             std::thread::sleep(Duration::from_millis(150));
+            if scenario == "batch" {
+                for input in &queued {
+                    let output = input.source.with_extension("webp");
+                    assert!(output.metadata()?.len() > 0);
+                    fs::remove_file(output)?;
+                }
+            }
         }
     }
     Ok(())

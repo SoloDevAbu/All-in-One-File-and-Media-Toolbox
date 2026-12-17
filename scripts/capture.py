@@ -1,0 +1,35 @@
+"""Capture the four native image workspaces in the Cloud Xvfb test session."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+screens = Path("test-results/native-images")
+screens.mkdir(parents=True, exist_ok=True)
+expected = {"compress", "convert", "crop", "resize"}
+with subprocess.Popen(
+    [sys.argv[1]],
+    stdout=subprocess.PIPE,
+    env=dict(os.environ, TOOLBOX_CAPTURE="1"),
+    text=True,
+) as app:
+    for line in app.stdout:
+        print(line, end="", flush=True)
+        if not line.startswith("PERF "):
+            continue
+        name = json.loads(line[5:]).get("capture")
+        if name in expected:
+            subprocess.run(
+                [
+                    "import",
+                    "-window",
+                    "File and Media Toolbox",
+                    str(screens / f"{name}.png"),
+                ],
+                check=True,
+            )
+            expected.remove(name)
+    if app.wait() or expected:
+        raise SystemExit("Could not capture every native workspace")

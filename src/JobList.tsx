@@ -1,7 +1,15 @@
 import { memo, useRef, useState, useSyncExternalStore } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Check, Copy, RotateCcw, X } from "lucide-react"
-import { active, fileName, displayPath, type Info, type Job } from "./model"
+import { savings } from "./images/recipe"
+import {
+  active,
+  size,
+  fileName,
+  displayPath,
+  type Info,
+  type Job,
+} from "./model"
 import { tools } from "./catalog"
 import {
   subscribe,
@@ -11,8 +19,42 @@ import {
   jobAt,
   jobLength,
   hasFailures,
+  imageSummary,
   isDraining,
 } from "./jobs"
+function Difference({ from, to }: { from: number; to: number }) {
+  const change = savings(from, to)
+  return (
+    <small>
+      {size(from)} → {size(to)} · {size(Math.abs(change.difference))} (
+      {change.percent.toFixed(1)}%){" "}
+      {change.difference >= 0 ? "saved" : "larger"}
+    </small>
+  )
+}
+function Summary() {
+  const totals = imageSummary()
+  if (!totals.count) return null
+  return (
+    <section className="panel imageTotals">
+      <div className="row">
+        <strong>Image processing</strong>
+        <small className="push">
+          {totals.completed} completed · {totals.failed} failed ·{" "}
+          {totals.cancelled} cancelled
+        </small>
+      </div>
+      <progress
+        aria-label="Overall image progress"
+        max={totals.count * 100}
+        value={isDraining() ? undefined : totals.progress}
+      />
+      {!!totals.completed && (
+        <Difference from={totals.input} to={totals.output} />
+      )}
+    </section>
+  )
+}
 const Result = memo(function Result({ job }: { job: Job }) {
   const [copied, setCopied] = useState("")
   const text =
@@ -47,6 +89,12 @@ const Result = memo(function Result({ job }: { job: Job }) {
         </dl>
       ) : (
         <code>{job.output?.value}</code>
+      )}
+      {job.options.operation.tool === "image" && (
+        <Difference
+          from={job.output?.input_bytes ?? 0}
+          to={job.output?.output_bytes ?? 0}
+        />
       )}
       {job.output?.path && <p>{displayPath(job.output.path)}</p>}
       <button
@@ -97,6 +145,7 @@ export default function Jobs({
     )
   return (
     <>
+      {!history && <Summary />}
       <div className="row">
         <small>
           {history
@@ -139,7 +188,9 @@ export default function Jobs({
                     <div className="grow">
                       <strong>{fileName(job.source)}</strong>
                       <small>
-                        {tools.find((t) => t.id === op.tool)?.title}{" "}
+                        {op.tool === "image"
+                          ? "Image export · " + op.edit.format.toUpperCase()
+                          : tools.find((t) => t.id === op.tool)?.title}{" "}
                         {op.tool === "checksum"
                           ? op.algorithm
                           : op.tool === "convert"

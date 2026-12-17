@@ -74,10 +74,12 @@ impl Queue {
                 && tasks.len() + state.waiting.len() + state.running.len() <= MAX_BATCH,
             "Queue accepts up to 16,384 active files"
         );
-        if tasks
-            .iter()
-            .any(|t| matches!(t.options.operation, Operation::Convert { .. }))
-        {
+        if tasks.iter().any(|t| {
+            matches!(
+                t.options.operation,
+                Operation::Convert { .. } | Operation::Image { .. }
+            )
+        }) {
             state.refresh_budget();
         }
         for task in tasks {
@@ -191,7 +193,7 @@ impl State {
         }
         let image = matches!(
             self.waiting.front()?.task.options.operation,
-            Operation::Convert { .. }
+            Operation::Convert { .. } | Operation::Image { .. }
         );
         if image {
             self.refresh_budget();

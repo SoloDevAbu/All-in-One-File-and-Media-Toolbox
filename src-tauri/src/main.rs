@@ -4,7 +4,8 @@
 )]
 use media_toolbox::{
     files::{self, MAX_BATCH},
-    processing::{Options, Task},
+    imaging::{PreviewCache, Recipe},
+    processing::{JobContext, Operation, Options, Task},
     queue::Queue,
 };
 use rfd::AsyncFileDialog;
@@ -12,16 +13,21 @@ mod discovery;
 mod updates;
 use discovery::{Discovery, Selection};
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     fs,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WindowEvent};
 use updates::Updates;
 
 struct Workspace {
-    inputs: Mutex<HashSet<PathBuf>>,
+    proxy: Mutex<PreviewCache>,
+    preview_cancel: Mutex<Arc<AtomicBool>>,
+    inputs: Mutex<HashMap<PathBuf, PathBuf>>,
     discovery: Mutex<Discovery>,
     updates: Arc<Mutex<Updates>>,
     directory: Mutex<Option<PathBuf>>,
@@ -32,7 +38,11 @@ struct Workspace {
 }
 
 #[tauri::command]
-async fn choose_inputs(app: AppHandle, folder: bool) -> Result<bool, String> {
+async fn choose_inputs(
+    app: AppHandle,
+    folder: bool,
+    recursive: Option<bool>,
+) -> Result<bool, String> {
     if folder {
         let Some(dir) = AsyncFileDialog::new().pick_folder().await else {
             return Ok(false);
@@ -43,7 +53,7 @@ async fn choose_inputs(app: AppHandle, folder: bool) -> Result<bool, String> {
                 .discovery
                 .lock()
                 .unwrap()
-                .folder(path)
+                .folder(path, recursive.unwrap_or(false))
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -62,7 +72,7 @@ async fn choose_inputs(app: AppHandle, folder: bool) -> Result<bool, String> {
                 .discovery
                 .lock()
                 .unwrap()
-                .folder(root.into())?;
+                .folder(root.into(), false)?;
             return Ok(true);
         } else {
             vec![app.state::<Workspace>().fixture.path().join("sample.png")]
@@ -100,7 +110,7 @@ async fn release_inputs(app: AppHandle, path: Option<PathBuf>) -> Result<(), Str
             inputs.remove(&path);
         } else {
             *discovery = Discovery::default();
-            *inputs = HashSet::new();
+            *inputs = HashMap::new();
         }
     })
     .await
@@ -112,6 +122,66 @@ fn read_jobs(state: State<Workspace>) -> updates::Page {
     state.updates.lock().unwrap().drain()
 }
 
+static PREVIEW: Mutex<()> = Mutex::new(());
+
+#[tauri::command]
+async fn stop_preview(app: AppHandle, clear: bool) {
+    let state = app.state::<Workspace>();
+    state
+        .preview_cancel
+        .lock()
+        .unwrap()
+        .store(true, Ordering::Release);
+    if clear {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            *app.state::<Workspace>()
+                .proxy
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = PreviewCache::default();
+        })
+        .await;
+    }
+}
+
+#[tauri::command]
+async fn image_preview(
+    app: AppHandle,
+    path: PathBuf,
+    edit: Recipe,
+    measure: bool,
+) -> Result<serde_json::Value, String> {
+    let state = app.state::<Workspace>();
+    if !state.inputs.lock().unwrap().contains_key(&path) {
+        return Err("Select this image first".into());
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut current = state.preview_cancel.lock().unwrap();
+        current.store(true, Ordering::Release);
+        *current = cancel.clone();
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
+        let ctx = JobContext {
+            cancel: &cancel,
+            progress: &|_| {},
+        };
+        if measure {
+            edit.render(&path, &ctx)
+                .map(|(bytes, summary)| serde_json::json!({"bytes":bytes.len(),"summary":summary}))
+        } else {
+            let state = app.state::<Workspace>();
+            let mut cache = state.proxy.lock().unwrap_or_else(|e| e.into_inner());
+            cache
+                .preview(&path, &edit, &ctx)
+                .map(|view| serde_json::json!(view))
+        }
+        .map_err(|e| format!("{e:#}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn preview(app: AppHandle, path: PathBuf) -> Result<String, String> {
     if !app
@@ -119,12 +189,12 @@ async fn preview(app: AppHandle, path: PathBuf) -> Result<String, String> {
         .inputs
         .lock()
         .unwrap()
-        .contains(&path)
+        .contains_key(&path)
     {
         return Err("Select this file first".into());
     }
     // Serialize preview decodes independently of the processing pool.
-    static PREVIEW: Mutex<()> = Mutex::new(());
+
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
         files::thumbnail(&path).map_err(|e| e.to_string())
@@ -191,28 +261,40 @@ async fn submit(
     let retry = paths.len() == 1
         && !options.overwrite
         && retry_id.is_some_and(|id| updates.can_retry(id, &paths[0]));
-    if !retry && paths.iter().any(|p| !inputs.contains(p)) {
+    if !retry && paths.iter().any(|p| !inputs.contains_key(p)) {
         return Err("Reselect the input files".into());
     }
     if updates.len() > MAX_BATCH {
         return Err("Wait for the queue to catch up before submitting more files".into());
     }
+    let placement = retry_id
+        .filter(|_| retry)
+        .and_then(|id| updates.placement(id));
     drop(updates);
     // Only a single overwrite may retain the full protected selection.
     if options.overwrite && state.queue.busy() {
         return Err("Wait for the current jobs before submitting an overwrite".into());
     }
     let protected: Arc<Vec<PathBuf>> = if options.overwrite {
-        Arc::new(inputs.iter().cloned().collect())
+        Arc::new(inputs.keys().cloned().collect())
     } else {
         Arc::default()
     };
     let tasks = paths
         .into_iter()
-        .map(|source| Task {
-            source,
-            options: options.clone(),
-            protected: protected.clone(),
+        .enumerate()
+        .map(|(i, source)| {
+            let mut options = options.clone();
+            if let Operation::Image { edit } = &mut options.operation {
+                (edit.relative, edit.index) = placement
+                    .clone()
+                    .unwrap_or_else(|| (inputs.get(&source).cloned().unwrap_or_default(), i + 1));
+            }
+            Task {
+                source,
+                options,
+                protected: protected.clone(),
+            }
         })
         .collect();
     state.queue.enqueue(tasks).map_err(|e| e.to_string())
@@ -245,7 +327,13 @@ fn main() {
             #[cfg(feature = "native-smoke")]
             let fixture = {
                 let folder = tempfile::tempdir()?;
-                image::RgbImage::new(12, 12).save(folder.path().join("sample.png"))?;
+                if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
+                    let svg = folder.path().join("afterglow.svg");
+                    fs::write(&svg, include_bytes!("../../tests/fixtures/afterglow.svg"))?;
+                    files::decode(&svg.canonicalize()?)?.save(folder.path().join("sample.png"))?;
+                } else {
+                    image::RgbImage::new(12, 12).save(folder.path().join("sample.png"))?;
+                }
                 folder
             };
             let handle = app.handle().clone();
@@ -253,8 +341,14 @@ fn main() {
             let buffer = updates.clone();
             let queue = Queue::new(move |job| {
                 if job.status == "Failed" {
+                    let operation = match job.options.operation {
+                        Operation::Info => "info",
+                        Operation::Image { .. } => "image",
+                        Operation::Convert { .. } => "convert",
+                        Operation::Checksum { .. } => "checksum",
+                    };
                     let event = serde_json::json!({
-                        "job": job.id, "operation":job.options.operation, "status":job.status
+                        "job": job.id, "operation": operation, "status": job.status
                     });
                     eprintln!("{event}");
                 }
@@ -267,6 +361,8 @@ fn main() {
                 updates,
                 discovery: Mutex::default(),
                 inputs: Mutex::default(),
+                preview_cancel: Mutex::default(),
+                proxy: Mutex::default(),
                 directory: Mutex::new(directory),
                 config,
                 queue,
@@ -305,6 +401,8 @@ fn main() {
             release_inputs,
             read_jobs,
             preview,
+            stop_preview,
+            image_preview,
             choose_output,
             output_directory,
             submit,
@@ -320,6 +418,9 @@ fn main() {
                         .eval(include_str!("../../tests/performance.js"))
                         .unwrap();
                 } else {
+                    if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
+                        window.eval("window.captureTools = true").unwrap();
+                    }
                     window.eval(include_str!("../../tests/native.js")).unwrap();
                 }
             }
@@ -331,6 +432,8 @@ fn main() {
         release_inputs,
         read_jobs,
         preview,
+        stop_preview,
+        image_preview,
         choose_output,
         output_directory,
         submit,

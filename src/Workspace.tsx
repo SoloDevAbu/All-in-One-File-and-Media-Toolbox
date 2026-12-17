@@ -71,16 +71,10 @@ export function DropZone({
   )
 }
 
-function Thumbnail({ file }: { file: Info }) {
+export function Thumbnail({ file }: { file: Info }) {
   const [image, setImage] = useState("")
   useEffect(() => {
-    if (
-      !desktop ||
-      !file.image ||
-      !file.dimensions ||
-      file.size > 64 * 1024 * 1024
-    )
-      return
+    if (!desktop || !file.image || file.size > 64 * 1024 * 1024) return
     setImage("")
     return preview(file, setImage)
   }, [file])
