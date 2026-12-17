@@ -63,7 +63,7 @@ For a headless native check, build the smoke binary as below, then run `bash scr
 pnpm test
 pnpm build
 pnpm test:e2e
-cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --all-features -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 pnpm tauri build --debug --no-bundle --features native-smoke

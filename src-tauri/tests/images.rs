@@ -332,3 +332,69 @@ fn rejects_real_animation_and_late_mpf() {
         .to_string()
         .contains("Multi-picture"));
 }
+
+#[test]
+fn guard_upscaling_and_discard_obsolete_preview() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().canonicalize().unwrap().join("source.png");
+    frame(64, 32).save(&src).unwrap();
+    let mut edit = Recipe {
+        resize: Some(Resize {
+            width: 3840,
+            height: 2160,
+            mode: Mode::Fit,
+            percent: 100.,
+            no_upscale: true,
+        }),
+        ..Default::default()
+    };
+    assert_eq!(
+        image::load_from_memory(&run(&src, &edit).unwrap())
+            .unwrap()
+            .width(),
+        64
+    );
+    edit.resize.as_mut().unwrap().mode = Mode::Percent;
+    edit.resize.as_mut().unwrap().percent = 200.;
+    edit.resize.as_mut().unwrap().no_upscale = false;
+    let flag = AtomicBool::new(false);
+    let mut cache = PreviewCache::default();
+    let cancel = |step| {
+        if step == 45 {
+            flag.store(true, Ordering::Release);
+        }
+    };
+    assert!(cache
+        .preview(
+            &src,
+            &edit,
+            &JobContext {
+                cancel: &flag,
+                progress: &cancel
+            }
+        )
+        .is_err());
+    flag.store(false, Ordering::Release);
+    let view = cache
+        .preview(
+            &src,
+            &edit,
+            &JobContext {
+                cancel: &flag,
+                progress: &|_| {},
+            },
+        )
+        .unwrap();
+    assert_eq!(view.result, (128, 64));
+    edit.resize = Some(Resize {
+        width: 10000,
+        height: 10000,
+        mode: Mode::Exact,
+        percent: 100.,
+        no_upscale: false,
+    });
+    assert!(run(&src, &edit)
+        .unwrap_err()
+        .to_string()
+        .contains("megapixels"));
+}

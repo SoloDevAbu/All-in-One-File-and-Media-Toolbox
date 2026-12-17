@@ -183,8 +183,7 @@ impl Processor for Convert {
                 DynamicImage::ImageRgba8(img.into_rgba8()).write_to(&mut out, ImageFormat::WebP)?
             }
             Format::Jpg if !img.color().has_alpha() => {
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
-                    .encode_image(&img.into_rgb8())?;
+                toolbox_jpeg::rgb(&mut out, &img.into_rgb8(), 90)?;
             }
             Format::Jpg => {
                 let mut rgb = image::RgbImage::new(img.width(), img.height());
@@ -194,8 +193,7 @@ impl Processor for Convert {
                         dst[i] = ((src[i] as u16 * alpha + 255 * (255 - alpha) + 127) / 255) as u8;
                     }
                 }
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90)
-                    .encode_image(&rgb)?;
+                toolbox_jpeg::rgb(&mut out, &rgb, 90)?;
             }
         }
         out.flush()?;

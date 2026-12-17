@@ -3,7 +3,6 @@ use crate::processing::JobContext;
 use anyhow::{bail, ensure, Result};
 use image::{
     codecs::{
-        jpeg::JpegEncoder,
         png::{CompressionType, FilterType, PngEncoder},
         tiff::TiffEncoder,
         webp::WebPEncoder,
@@ -71,11 +70,7 @@ fn encode(img: &RgbaImage, edit: &Recipe, meta: &Source, q: u8) -> Result<Vec<u8
         Ok(())
     };
     match edit.format {
-        Codec::Jpg => {
-            let mut encoder = JpegEncoder::new_with_quality(&mut out, q);
-            tags(&mut encoder)?;
-            encoder.encode_image(img)?;
-        }
+        Codec::Jpg => toolbox_jpeg::rgba(&mut out, img, q, exif.cloned(), icc.cloned())?,
         Codec::Png => {
             let mut encoder = PngEncoder::new_with_quality(
                 &mut out,

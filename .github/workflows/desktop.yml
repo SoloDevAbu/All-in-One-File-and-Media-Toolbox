@@ -51,7 +51,7 @@ jobs:
       - name: Rust
         working-directory: src-tauri
         run: |
-          cargo fmt --check
+          cargo fmt --all --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked 2>&1 | tee ../reports/rust.log
       - name: Check the native webview and Rust bridge
