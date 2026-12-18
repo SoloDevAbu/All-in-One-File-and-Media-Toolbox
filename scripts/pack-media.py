@@ -53,16 +53,21 @@ def copy(src):
 
 def link(dst, src):
     if mac:
-        for line in output("otool", "-L", dst).splitlines()[1:]:
+        lines = output("otool", "-arch", "arm64", "-L", dst).splitlines()
+        print(f"::notice::{dst.name} links " + " ".join(lines[1:]), flush=True)
+        for line in lines[1:]:
             # Universal Mach-O files also print an architecture header.
             if not line[:1].isspace():
                 continue
-            name = line.strip().split(" (")[0]
+            name = re.split(r"\s+\(", line.strip(), maxsplit=1)[0]
             if name.startswith(("/usr/lib/", "/System/")):
                 continue
             if Path(name).name == dst.name:
                 continue
-            lib = mac_library(name, src)
+            try:
+                lib = mac_library(name, src)
+            except FileNotFoundError as error:
+                raise SystemExit(f"::error::{error}") from error
             copy(lib)
             subprocess.run(
                 ["install_name_tool", "-change", name, "@loader_path/" + lib.name, dst],

@@ -30,7 +30,9 @@ export function watchIdle(hint: (idle: boolean) => void) {
   events.forEach((name) =>
     window.addEventListener(name, wake, { passive: true, capture: true }),
   )
-  wake()
+  // A newly opened dashboard has no editing state. Allow first paint to
+  // settle, then use the longer grace period after user activity.
+  if (!busy) timer = setTimeout(rest, 2000)
   return () => {
     stop()
     clearTimeout(timer)

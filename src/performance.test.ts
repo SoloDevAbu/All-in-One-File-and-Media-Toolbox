@@ -101,8 +101,12 @@ test("idle memory hint is one-shot and defers to playback and queued work", () =
   document.body.append(player)
   const stop = watchIdle(hint)
   try {
-    vi.advanceTimersByTime(60000)
+    vi.advanceTimersByTime(1999)
+    expect(hint).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
     expect(hint.mock.calls).toEqual([[true]])
+    vi.advanceTimersByTime(60000)
+    expect(hint).toHaveBeenCalledTimes(1)
     let playing = true
     Object.defineProperty(player, "paused", { get: () => !playing })
     player.dispatchEvent(new Event("play"))

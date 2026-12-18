@@ -15,8 +15,8 @@ apple-runtime: $(tool_objects) $(FF_DEP_LIBS)
 	LC_ALL=C sort -u -o toolbox-defs toolbox-defs
 	LC_ALL=C comm -12 toolbox-defs toolbox-imports > toolbox-exports
 	grep -qx _avcodec_version toolbox-exports
-	$(LD) $(LDFLAGS) -flto -dynamiclib -Wl,-install_name,@rpath/libtoolbox-media.dylib \
+	$(LD) $(LDFLAGS) -flto -Wl,-dead_strip_dylibs -dynamiclib -Wl,-install_name,@rpath/libtoolbox-media.dylib \
 	    -Wl,-exported_symbols_list,toolbox-exports -o "$(media_lib)" \
 	    $(foreach lib,$(FF_DEP_LIBS),-Wl,-force_load,$(lib)) $(platform_libs)
-	$(LD) $(LDFLAGS) -flto -o "$(BINDIR)/ffmpeg" $(OBJS-ffmpeg) "$(media_lib)" $(platform_libs) $(EXTRALIBS-ffmpeg)
-	$(LD) $(LDFLAGS) -flto -o "$(BINDIR)/ffprobe" $(OBJS-ffprobe) "$(media_lib)" $(platform_libs) $(EXTRALIBS-ffprobe)
+	$(LD) $(LDFLAGS) -flto -Wl,-dead_strip_dylibs -o "$(BINDIR)/ffmpeg" $(OBJS-ffmpeg) "$(media_lib)" $(platform_libs) $(EXTRALIBS-ffmpeg)
+	$(LD) $(LDFLAGS) -flto -Wl,-dead_strip_dylibs -o "$(BINDIR)/ffprobe" $(OBJS-ffprobe) "$(media_lib)" $(platform_libs) $(EXTRALIBS-ffprobe)
