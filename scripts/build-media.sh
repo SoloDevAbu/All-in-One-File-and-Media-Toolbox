@@ -22,7 +22,7 @@ case "$(uname -s)" in
     export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig"
     opts+=("--extra-cflags=-I$(brew --prefix)/include" "--extra-ldflags=-L$(brew --prefix)/lib -Wl,-headerpad_max_install_names")
     ;;
-  MINGW*|MSYS*|UCRT*) opts+=(--enable-mediafoundation --enable-encoder=h264_mf,hevc_mf);;
+  MINGW*|MSYS*|UCRT*) opts+=(--enable-d3d11va --enable-mediafoundation --enable-encoder=h264_mf,hevc_mf);;
   Linux)
     if [[ -n "${toolbox_usr:-}" ]]; then
       opts+=("--extra-cflags=-I$toolbox_usr/include -I$toolbox_usr/include/opus" "--extra-ldflags=-L$toolbox_lib")
