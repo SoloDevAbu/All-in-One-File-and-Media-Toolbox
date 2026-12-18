@@ -39,12 +39,11 @@ import {
   type Info,
 } from "./model"
 import { Preferences, DropZone } from "./Workspace"
+import FilesPanel from "./FilesPanel"
 import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
-const loadFiles = () => import("./FilesPanel")
-const FilesPanel = lazy(loadFiles)
 const loadMedia = () => import("./media/Studio")
 const Studio = lazy(loadMedia)
 const loadJobs = () => import("./JobList")
@@ -52,7 +51,6 @@ const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
-  void loadFiles()
   void loadMedia()
   void loadJobs()
   void loadEditor()
@@ -429,15 +427,13 @@ export default function App() {
               !editing &&
               (isHome || tool || (isCategory && available.length > 0)) &&
               (files.length ? (
-                <Suspense fallback={<small role="status">Opening files…</small>}>
-                  <FilesPanel
-                    files={files}
-                    selectedCount={selected.length}
-                    pick={pick}
-                    toggle={toggle}
-                    remove={remove}
-                  />
-                </Suspense>
+                <FilesPanel
+                  files={files}
+                  selectedCount={selected.length}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                />
               ) : (
                 <DropZone pick={pick} compact={!!tool} />
               ))}

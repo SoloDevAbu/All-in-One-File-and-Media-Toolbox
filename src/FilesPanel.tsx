@@ -4,7 +4,13 @@ import { FolderOpen, X } from "lucide-react"
 import { displayPath, type Info, size } from "./model"
 import { Thumbnail } from "./Workspace"
 
-const date = new Intl.DateTimeFormat()
+// Avoid initializing ICU on the empty dashboard. Share one formatter across rows.
+let date: Intl.DateTimeFormat | undefined
+function modified(seconds: number) {
+  date ??= new Intl.DateTimeFormat()
+  return date.format(seconds * 1000)
+}
+
 const FileRow = memo(function FileRow({
   f,
   offset,
@@ -41,7 +47,7 @@ const FileRow = memo(function FileRow({
         <small>
           {f.format} · {size(f.size)}{" "}
           {f.dimensions && " · " + f.dimensions.join(" × ")}{" "}
-          {f.modified != null && " · " + date.format(f.modified * 1000)}
+          {f.modified != null && " · " + modified(f.modified)}
         </small>
       </div>
       <button title={"Remove " + f.name} onClick={() => remove(f.path)}>
