@@ -185,8 +185,6 @@ fn proxy(
             "yuv420p",
             "-c:v",
             "libvpx",
-            "-deadline",
-            "realtime",
             "-cpu-used",
             "7",
             "-b:v",
@@ -196,6 +194,7 @@ fn proxy(
             "-b:a",
             "64k",
         ]);
+        cmd.args(super::encode::VPX_REALTIME);
     } else {
         cmd.args(["-c:a", "pcm_s16le", "-ar", "44100"]);
     }

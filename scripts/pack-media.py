@@ -19,6 +19,26 @@ def output(*argv):
 
 
 copied = set()
+if mac:
+    brew = Path(output("brew", "--prefix").strip())
+    mac_lib_dirs = [
+        prefix / "lib",
+        brew / "lib",
+        *(brew / "opt" / pkg / "lib" for pkg in ("dav1d", "opus", "lame")),
+    ]
+
+
+def mac_library(name, owner):
+    # Resolve install names before relocating a dependency. @loader_path is
+    # relative to the original library, not the copy in the runtime directory.
+    path = Path(name)
+    if path.is_absolute() and path.is_file():
+        return path
+    for directory in [owner.parent, *mac_lib_dirs]:
+        candidate = directory / path.name
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"{owner.name} cannot resolve {name}")
 
 
 def copy(src):
@@ -27,21 +47,22 @@ def copy(src):
         copied.add(dst.name)
         shutil.copyfile(src, dst)
         dst.chmod(0o755)
-        link(dst)
+        link(dst, src)
     return dst
 
 
-def link(dst):
+def link(dst, src):
     if mac:
         for line in output("otool", "-L", dst).splitlines()[1:]:
+            # Universal Mach-O files also print an architecture header.
+            if not line[:1].isspace():
+                continue
             name = line.strip().split(" (")[0]
             if name.startswith(("/usr/lib/", "/System/")):
                 continue
-            lib = Path(name)
-            if lib.name == dst.name:
+            if Path(name).name == dst.name:
                 continue
-            if not lib.exists():
-                lib = prefix / "lib" / lib.name
+            lib = mac_library(name, src)
             copy(lib)
             subprocess.run(
                 ["install_name_tool", "-change", name, "@loader_path/" + lib.name, dst],
@@ -70,7 +91,7 @@ for tool in ["ffmpeg", "ffprobe"]:
     )
     path = target / (tool + (".exe" if win else ""))
     path.chmod(0o755)
-    link(path)
+    link(path, prefix / "bin" / path.name)
 if not win and not mac:
     for lib in (prefix / "lib").glob("*.so.*"):
         if lib.name.count(".") == 2:

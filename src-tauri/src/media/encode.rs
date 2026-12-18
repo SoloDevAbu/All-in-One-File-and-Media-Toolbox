@@ -7,6 +7,10 @@ use anyhow::{ensure, Result};
 use font8x8::UnicodeFonts;
 use std::{path::Path, process::Command};
 
+// Realtime-only libvpx rejects FFmpeg's default frame lookahead. Exports
+// and playback proxies must request zero lookahead on every platform.
+pub(super) const VPX_REALTIME: [&str; 4] = ["-deadline", "realtime", "-lag-in-frames", "0"];
+
 pub struct Plan<'a> {
     pub m: &'a Metadata,
     pub sound: bool,
@@ -263,14 +267,7 @@ impl Media {
                 }
             }
             if codec.starts_with("libvpx") {
-                cmd.args([
-                    "-deadline",
-                    "realtime",
-                    "-cpu-used",
-                    "5",
-                    "-lag-in-frames",
-                    "0",
-                ]);
+                cmd.args(VPX_REALTIME).args(["-cpu-used", "5"]);
             }
             if codec == "mpeg4" {
                 cmd.args(["-enc_time_base", "1:60000"]);

@@ -72,6 +72,7 @@ jobs:
         run: |
           set -eo pipefail
           bash scripts/build-media.sh 2>&1 | tee reports/media.log || {
+            tail -1 reports/media.log | sed 's/^/::error::/'
             tail -15 reports/media.log | sed 's/^/::error::/'
             exit 1
           }
@@ -80,6 +81,7 @@ jobs:
         run: |
           brew install pkgconf lame opus dav1d
           bash scripts/build-media.sh 2>&1 | tee reports/media.log || {
+            tail -1 reports/media.log | sed 's/^/::error::/'
             tail -15 reports/media.log | sed 's/^/::error::/'
             exit 1
           }

@@ -560,7 +560,8 @@ pub fn split(task: &Task, edit: &Media, ctx: &JobContext) -> Result<Output> {
 /// Exercise both bundled executables without relying on a shell or external files.
 pub fn self_check() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let path = dir.path().canonicalize()?.join("test.mp4");
+    let folder = dir.path().canonicalize()?;
+    let path = folder.join("test.mp4");
     let ctx = JobContext {
         cancel: &std::sync::atomic::AtomicBool::new(false),
         progress: &|_| {},
@@ -583,6 +584,11 @@ pub fn self_check() -> Result<()> {
     ensure!(
         probe(&path, &ctx)?.width == 128,
         "Invalid installed test fixture"
+    );
+    let (proxy, _) = preview::clip(&path, 0., &folder, None, 0, &ctx)?;
+    ensure!(
+        probe(proxy.path(), &ctx)?.video == "vp8",
+        "Invalid playback proxy"
     );
     for codec in ["vp8", "vp9"] {
         let out = path.with_file_name(format!("{codec}.webm"));
