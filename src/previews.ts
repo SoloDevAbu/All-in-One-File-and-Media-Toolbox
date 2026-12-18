@@ -19,6 +19,38 @@ function cacheImage(info: Info, url: string) {
   }
 }
 
+async function soundThumbnail(file: Info) {
+  const canvas = document.createElement("canvas")
+  canvas.width = 96
+  canvas.height = 64
+  const c = canvas.getContext("2d")
+  if (!c) return ""
+  const peaks = await invoke<number[]>("media_view", {
+    path: file.path,
+    request: { kind: "wave", at: 0, length: 3, track: 0 },
+  })
+  const max = Math.max(1, ...peaks)
+  c.fillStyle = "#2a2050"
+  c.fillRect(0, 0, 96, 64)
+  c.fillStyle = "#b59aff"
+  for (let i = 0; i < 32; i++) {
+    const bar = Math.max(
+      1,
+      (24 *
+        Math.max(
+          0,
+          ...peaks.slice(
+            Math.floor((i * peaks.length) / 32),
+            Math.ceil(((i + 1) * peaks.length) / 32),
+          ),
+        )) /
+        max,
+    )
+    c.fillRect(i * 3, 32 - bar, 2, 2 * bar)
+  }
+  return canvas.toDataURL()
+}
+
 async function serve() {
   if (running) return
   running = true
@@ -30,10 +62,12 @@ async function serve() {
         const started = generation
         const url = file.image
           ? await invoke<string>("preview", { path: file.path })
-          : await invoke<string>("media_view", {
-              path: file.path,
-              request: { kind: "still", at: 0, size: 112 },
-            })
+          : /\.(wav|flac|mp3|opus|ogg|aac|m4a|aiff?)$/i.test(file.name)
+            ? await soundThumbnail(file)
+            : await invoke<string>("media_view", {
+                path: file.path,
+                request: { kind: "still", at: 0, size: 112 },
+              })
         if (started === generation) cacheImage(file, url)
         show(url)
       } catch {

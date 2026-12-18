@@ -1,10 +1,10 @@
 # All-in-One-File-and-Media-Toolbox
 
-A local desktop toolbox for Windows x64 and Apple Silicon. Phase 2 includes file information, checksums and a batch image editor. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
+A local desktop toolbox for Windows x64 and Apple Silicon. Phase 3 includes file information, checksums, batch image editing and local video, audio and GIF tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
 
 ## Use the desktop app
 
-Drop files, browse for files or add a folder (up to 16,384 regular files, including subfolders when using the image editor’s Folder button). Select the files to process, open a tool and start a batch. Search by tool name, category or format with Ctrl+K or Command+K.
+Drop files, browse for files or add a folder (up to 16,384 regular files, including subfolders when using the image or media editor’s Folder button). Select the files to process, open a tool and start a batch. Search by tool name, category or format with Ctrl+K or Command+K.
 
 - **File Information** displays metadata and can save a JSON report.
 - **Checksum Generator** streams MD5, SHA-1 or SHA-256 and optionally saves a text digest. Use SHA-256 for integrity checks. MD5 and SHA-1 are for legacy compatibility.
@@ -16,6 +16,31 @@ Drop files, browse for files or add a folder (up to 16,384 regular files, includ
 Each image workspace offers all four panels. Combine edits there before exporting. Changing tools starts a new recipe. Checkboxes select the files to export. Clicking a thumbnail chooses the preview. A crop uses the same source pixel coordinates across the batch, so smaller inputs may fail individually. Use Ctrl or Command with Z to undo, Shift+Z to redo and Enter to export. The queue summarizes the image jobs still in the list, including larger outputs. Clear completed jobs to start fresh.
 
 Under Output, use `{name}`, `{suffix}`, `{format}` and `{n}` for the source stem, settings suffix, output format and one-based padded sequence. For example, `{name}-{n}` produces `beach-0001.webp`. The extension is automatic. To keep nested folders, import with Folder, select a destination and enable Preserve subfolders.
+
+### Video, audio and animation
+
+Start with a tool in [Video](docs/images/video.png), [Audio](docs/images/audio.png) or [GIF](docs/images/gif.png). Each opens a shared editor with different defaults. Combine edits before exporting. Select a thumbnail to inspect it and use checkboxes for batch membership. Changing tools starts a new edit.
+
+1. Seek on the timeline. Space plays or pauses, arrows step through the source at its average frame interval, and I and O mark the range when controls are unfocused. Scroll through long media in 120-second windows. The volume slider controls monitoring. Change gain under Audio to affect the file.
+2. Under Format, choose a container and an available codec. For video, use a preset or adjust quality, kbps or decimal target MB. The estimate is approximate. A size target can require up to four attempts. An oversized result is discarded. Stream copy resets video filters and can start on a nearby keyframe. Choose an encoder for precise cuts. Automatic and explicit hardware requests can fall back to MPEG-4 Part 2. Check the encoder in the result.
+3. Under Edit, set times, equal split count, speed (0.5–2×), dimensions, crop, flip and rotation as applicable. Drag the crop box on a paused source. For a watermark enter up to 80 printable ASCII characters or add a still to the selection and choose it as the logo. For frame extraction set Start or use the current frame under Format. Audio includes a track selector, gain, fades, single-pass loudness normalization, resampling and channel conversion.
+4. Preview export renders up to four seconds of source for a single clip. Playback uses lightweight proxies and depends on WebView codecs. Inspect still frames if playback is unavailable. Previews are unsuitable for judging exact pixels, sound quality or file size. For joining, order up to 16 clips or 64 still images using Move up. Clips must have matching audio availability unless muted. The first sets the canvas, and audio joins use 48 kHz stereo before output conversion.
+5. Under Output select a folder, name template and processing mode. Balanced limits threads, Power Saver uses one codec thread, and Performance allows more threads or two concurrent software jobs where resources permit. Export with Ctrl or Command and Enter. Inspect individual errors, retry and cancel in Processing Queue. Media exports always keep existing files. Splits publish each completed part immediately. Cancelling leaves those parts in place.
+
+| Output | Video or picture | Audio |
+| --- | --- | --- |
+| MP4, MOV, M4V | MPEG-4 Part 2, platform H.264 or HEVC | AAC |
+| MKV | Same plus VP8 and VP9 | AAC, Opus, MP3 or FLAC |
+| WebM | VP8 or VP9 | Opus |
+| AVI | MPEG-4 Part 2 | MP3 or PCM |
+| MPEG program stream | MPEG-2 | MP2 |
+| MP3, WAV, AIFF, FLAC | — | MP3, 16-bit PCM or FLAC |
+| M4A, AAC, OGG, Opus | — | AAC for M4A and ADTS, Opus for Ogg containers |
+| GIF, PNG | Animation with 4–256 colors or single PNG | — |
+
+All listed containers also work as inputs when the streams have enabled decoders. AV1 is decode and compatible stream copy only. H.264 and HEVC encoding depend on VideoToolbox or Windows Media Foundation and the device driver. Text subtitles can be copied when compatible, including MOV text in MP4, WebVTT in WebM, and SubRip or ASS in MKV. Only one audio track is exported. No HDR, color profile, arbitrary metadata or chapter preservation guarantee. GIF uses centisecond timing and binary transparency. Leave frame rate at zero to keep input timestamps where possible. Loop count zero repeats forever and −1 plays once.
+
+Media limits include 36 MP per decoded frame, a seven-day duration, up to 8,192 pixels per explicit output dimension and 120 fps. Very large joins and high-resolution animations can require substantial RAM. Rename paths containing a percent sign to avoid FFmpeg sequence expansion. Use local regular files. The browser build only previews interactions. Installed desktop builds include their own offline engine.
 
 ### Static image compatibility
 
@@ -49,6 +74,8 @@ cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 pnpm exec playwright install chromium
 ```
 
+For native development and Rust media tests build the runtime once with `bash scripts/build-media.sh`. Cloud installation runs this automatically. On Apple Silicon install `brew install pkgconf libvpx lame opus dav1d`. On Windows run the script from an MSYS2 UCRT64 shell with the packages listed in the Desktop workflow. Run Cargo and Tauri with the MSVC toolchain. On Linux install a C toolchain, nasm, pkg-config and development headers for zlib, libvpx, LAME, Opus and dav1d. Build-time downloads need network access. End users do not need any command-line tools.
+
 Use `pnpm dev` for browser development on port 3000 or `pnpm tauri dev` for desktop development. The browser can preview navigation and select files. Processing, thumbnails and output folders use the desktop runtime. Desktop development starts Vite automatically and needs port 3000 free. Edit React in src and Rust in src-tauri. The shadcn/ui Button is local to src/components/ui. Tailwind runs through the Vite plugin.
 
 ## Codex Cloud
@@ -72,7 +99,7 @@ pnpm test:native
 
 Playwright serves dist on port 4173, rejects external requests, switches Chromium offline, clicks the button, and saves PNGs in test-results. Open the report with `pnpm exec playwright show-report`. Run browser checks before native tests because Playwright clears test-results.
 
-The native check uses a debug build with embedded assets and a temporary PNG in place of the OS picker. It drives the webview through all four image exports, size measurement, SHA-256 and file inspection, checks the results and exits. The Node runner verifies completion within 30 seconds. It assumes Cargo's default target directory and host architecture. Production packages omit the smoke driver. The separate performance build uses optimized code with instrumentation.
+The native check uses a debug build with embedded assets and a temporary PNG in place of the OS picker. It drives the webview through all four image exports, size measurement, SHA-256, file inspection, media timeline seeks, preview generation and three media exports, checks the results and exits. The Node runner verifies completion within 90 seconds. It assumes Cargo's default target directory and host architecture. Production packages omit the smoke driver. The separate performance build uses optimized code with instrumentation.
 
 To reproduce the desktop screenshots on Linux with ImageMagick installed, run `bash scripts/cloud-display.sh python3 scripts/capture.py src-tauri/target/debug/media-toolbox` after building the debug smoke binary. The driver uses the local illustration in tests/fixtures and saves PNGs to test-results/native-images.
 
@@ -82,9 +109,9 @@ To reproduce the desktop screenshots on Linux with ImageMagick installed, run `b
 # Linux compilation check
 pnpm tauri build --no-bundle
 # Windows x64
-pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis
+pnpm tauri build --config src-tauri/media.conf.json --target x86_64-pc-windows-msvc --bundles nsis
 # Apple Silicon
-pnpm tauri build --target aarch64-apple-darwin --bundles dmg
+pnpm tauri build --config src-tauri/media.conf.json --target aarch64-apple-darwin --bundles dmg
 ```
 
 The app bundles its resources and uses local IPC. Windows packaging includes the offline WebView2 installer. Dependency installation and packaging require network access. Keep runtime assets local and exclude telemetry, remote APIs and CDNs.

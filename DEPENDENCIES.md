@@ -39,3 +39,20 @@ The existing image-rs codecs cover most formats. fast_image_resize adds SIMD dis
 This build avoids shipping a separate libvips installation and its LGPL distribution requirements. Additional JPEG, PNG and AV1 encoders (mozjpeg, oxipng and ravif) would duplicate functionality and add build or runtime costs. These are dependency and packaging tradeoffs. The benchmarks measure the selected pipeline, without a head-to-head comparison of all alternatives.
 
 Before redistribution, include the applicable MIT copyright and permission notices, BSD conditions and disclaimers, and any required Apache license, modification and NOTICE material. For libwebp preserve the vendor COPYING and PATENTS files and check third-party notices in the locked source. The codec license and patent grants have separate terms. Review regional codec patent requirements and generate a complete platform-specific notice bundle before public release.
+
+## Offline media distribution
+
+FFmpeg and FFprobe share one runtime for decoding, encoding, muxing, filtering, GIF palettes and playback proxies. Adding Symphonia or a second GIF engine would duplicate decoding, timestamp and error handling. The app uses no separately installed player. The developer build downloads the [FFmpeg n8.1.4 source archive](https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n8.1.4) and validates SHA-256 against scripts/build-media.sh. That script lists enabled codecs, muxers, filters and protocols. Network protocols, automatic library discovery, GPL, nonfree and version-3-only options are excluded. The packager checks the configuration and selected encoders and records the runtime version in BUILD.txt.
+
+| Component | Terms and use |
+| --- | --- |
+| FFmpeg 8.1.4 | LGPL 2.1 or later in this configuration, dynamically linked programs and libraries. No libx264 or libx265. |
+| LAME | LGPL, MP3 encoding. Retain source, copyright, license, modification and relinking rights. |
+| libvpx and dav1d | BSD-style terms, VP8/9 encoding and AV1 decoding. Preserve notices, disclaimers and applicable patent grants. |
+| libopus and zlib | BSD-style Opus license with separate patent grants, zlib license for compression support. |
+| font8x8 0.3.1, fs2 0.4.3 and http-range 0.1.6 | MIT, MIT or Apache-2.0, and MIT respectively. Bitmap text, free-space monitoring and local asset range support. |
+| VideoToolbox and Media Foundation | OS components used through platform APIs. Availability and hardware support vary. |
+
+The runtime includes FFmpeg's LGPL text and the CI package copies the notices under docs/media-notices. The codec attribution files there are from Debian copyright inventories, including packaging notes and references to system license directories. The Rust notices come from the locked crates. Before commercial release, reconcile them with each actual Homebrew and MSYS2 package, including any compiler support libraries. Publish the complete corresponding source of the exact LGPL binaries, patches, configuration and build scripts alongside the binaries, and permit replacement, relinking and reverse engineering for debugging modifications. Preserve the source and notices beyond artifact expiry. Review [FFmpeg's legal checklist](https://ffmpeg.org/legal.html). Package manager versions can change on cache rebuilds.
+
+Open-source licenses alone do not settle patent obligations. Obtain distribution advice for the intended jurisdictions, especially for AVC, HEVC, MPEG-4 Visual, MPEG-2 and AAC. Use of a platform encoder does not establish a patent license for the product. No patent clearance, code signing or notarization is claimed for these engineering builds.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useRef, useEffect, useMemo, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import {
   ArrowRight,
@@ -51,13 +51,15 @@ const tabs = {
 type Tab = keyof typeof tabs
 function firstTab(id: string): Tab {
   if (
+    id.endsWith("Frame") ||
     id === "audioConvert" ||
     id.endsWith("Compress") ||
     id.endsWith("Convert") ||
     ["extract", "gifVideo", "sequence", "makeGif", "videoMute"].includes(id)
   )
     return "Format"
-  if (id.startsWith("audio") && !/Split|Trim|Merge/.test(id)) return "Audio"
+  if (id.startsWith("audio") && !/Split|Trim|Merge|Speed/.test(id))
+    return "Audio"
   return "Edit"
 }
 function Select({
@@ -147,10 +149,17 @@ export default function Studio({
   directory,
   choose,
 }: Props) {
+  const [resetId, bump] = useState(0)
   const [focus, setFocus] = useState("")
   const [time, seek] = useState(0)
   const [edit, set] = useState(() => initial(id))
+  const panelRef = useRef<HTMLDivElement>(null)
   const [tab, open] = useState<Tab>(firstTab(id))
+  useEffect(() => {
+    const panel = panelRef.current
+    if (panel && id === "videoWatermark" && tab === "Edit")
+      panel.scrollTop = panel.scrollHeight
+  }, [id, tab, resetId])
   const [err, fail] = useState("")
   const [custom, customize] = useState(false)
   const [order, reorder] = useState<string[]>([])
@@ -179,22 +188,56 @@ export default function Studio({
   )
   const update = (patch: Partial<Edit>) => {
     fail("")
-    set((prev) => ({ ...prev, ...patch }))
+    set((prev) => ({
+      ...prev,
+      ...patch,
+      ...(patch.speed !== undefined && patch.speed !== 1
+        ? { subtitles: false }
+        : {}),
+      ...(patch.audio !== undefined && patch.audio !== prev.audio
+        ? { sampleRate: 0 }
+        : {}),
+    }))
   }
   useEffect(() => {
     seek(0)
     fail("")
   }, [file?.path])
   useEffect(() => {
+    if (
+      meta?.width &&
+      id === "videoMute" &&
+      edit.format === "mp4" &&
+      edit.video === "auto" &&
+      compatible("mp4", meta)
+    )
+      update({ video: "copy" })
     if (meta?.width && id.endsWith("Crop"))
       update({ crop: cropCenter([meta.width, meta.height], 0) })
-  }, [meta, id])
+  }, [meta, id, resetId])
   const estimateBytes =
     meta && file && !merge ? estimate(edit, meta, file.size) : null
+  const subtitlesSupported =
+    !!meta?.subtitles.length &&
+    meta.subtitles.every((codec) => {
+      if (edit.format === "mkv")
+        return [
+          "ass",
+          "ssa",
+          "subrip",
+          "webvtt",
+          "hdmv_pgs_subtitle",
+          "dvd_subtitle",
+        ].includes(codec)
+      if (edit.format === "webm") return codec === "webvtt"
+      return codec === "mov_text"
+    })
   const ready =
     desktop &&
     !busy &&
     paths.length > 0 &&
+    (!copy || compatible(edit.format, meta)) &&
+    (!edit.subtitles || subtitlesSupported) &&
     (!merge ||
       (paths.length >= 2 && paths.length <= (edit.sequence ? 64 : 16))) &&
     (id !== "videoWatermark" || !!edit.logo || !!edit.text.trim()) &&
@@ -276,6 +319,7 @@ export default function Studio({
               <button
                 className="link"
                 onClick={() => {
+                  bump((n) => n + 1)
                   set(initial(id))
                   customize(false)
                   seek(0)
@@ -289,7 +333,7 @@ export default function Studio({
             </div>
             {meta ? (
               <Monitor
-                key={file.path}
+                key={file.path + ":" + resetId}
                 file={file}
                 meta={meta}
                 e={e}
@@ -369,7 +413,7 @@ export default function Studio({
               )
             })}
         </nav>
-        <div className="inspectorBody" key={tab}>
+        <div className="inspectorBody" key={tab} ref={panelRef}>
           {tab === "Format" ? (
             <>
               {formats.length > 1 ? (
@@ -377,7 +421,14 @@ export default function Studio({
                   label="Container"
                   value={edit.format}
                   items={formats}
-                  set={(v) => update(changeFormat(v))}
+                  set={(v) =>
+                    update({
+                      ...changeFormat(v),
+                      ...(movie && edit.audio === "none"
+                        ? { audio: "none" }
+                        : {}),
+                    })
+                  }
                 />
               ) : (
                 <strong>{edit.format.toUpperCase()} export</strong>
@@ -783,10 +834,13 @@ export default function Studio({
               edit.speed === 1 &&
               ["mp4", "mkv", "m4v", "mov", "webm"].includes(edit.format) ? (
                 <>
-                  {check("subtitles", "Copy subtitle tracks")}
+                  {subtitlesSupported &&
+                    check("subtitles", "Copy subtitle tracks")}
                   <small>
-                    {meta.subtitles.join(", ")} · Incompatible tracks will fail
-                    the export.
+                    {meta.subtitles.join(", ")} ·{" "}
+                    {subtitlesSupported
+                      ? "Compatible subtitle tracks"
+                      : "Subtitle copy unavailable in this container"}
                   </small>
                 </>
               ) : null}

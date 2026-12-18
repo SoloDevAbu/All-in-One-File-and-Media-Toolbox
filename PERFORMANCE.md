@@ -131,3 +131,41 @@ Development sample on a shared Debian 13 x64 Cloud VM, Intel Xeon Platinum 8573C
 The initial size-optimized build slowed the existing 4K PNG-to-JPEG case. Because image-rs generates JPEG loops for the caller's concrete pixel and writer types, optimizing the image dependency alone left those loops optimized for size. The local `src-tauri/jpeg` crate exposes two non-generic functions over borrowed RGB and RGBA buffers. Cargo builds just that adapter at optimization level 3. It adds no external codec.
 
 On the Intel VM above, alternating release workload binaries three times each gave medians of 170 ms for 180fd9b, 512 ms for the initial Phase 2 build and 201 ms with this adapter. The isolated workload executable grew from 5,073,112 to 5,078,904 bytes. A repeat with different ordering measured 174 ms for Phase 1.1 and 197 ms with the adapter. Optimizing the entire application crate achieved 169 ms in one trial but grew the workload binary to 7,154,984 bytes. These are noisy comparisons and workload binaries exclude the desktop UI. Keep watching conversion time alongside the platform package sizes in CI.
+
+## Phase 3 permanent media workloads
+
+Preserve all preceding file, image, application-size and installer gates. Include the bundled libraries in the installer measurement. Build the distribution first, then the instrumented binary. With the runtime in src-tauri/runtime and psutil installed, run from the repository root.
+
+```sh
+cargo build --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --example media_workload
+python bench/media.py src-tauri/target/release/examples/media_workload media.json --full
+pnpm tauri build --no-bundle --features native-smoke
+python bench/desktop_media.py src-tauri/target/release/media-toolbox desktop-media.json
+```
+
+Use the target-specific release directory for explicit targets and append .exe on Windows. Prefix GUI commands in Cloud with `bash scripts/cloud-display.sh`. The driver exercises the same adapters as application jobs. In CI the full run includes manual dispatch and weekly schedules. A PR runs the lighter subset.
+
+- Generate 24 fps test patterns and AAC tones. Encode one second at 720p and 1080p, compare the same 720p input with a hardware request, quantize a GIF, generate 12 thumbnails and waveform peaks, cancel a VP9 encode and verify cleanup. Report the actual hardware encoder or software fallback. The 100-file batch extracts MP3 from distinct short clips through the staging and publication path. Existing queue workloads exercise scheduling separately.
+- Full adds 12 frames at 4K, six frames at 8K, a 30-minute A/V remux, 1,000 small extractions and final-second FLAC exports from sparse RF64 WAV files with payloads of 1, 10 and 12 GiB. These validate large offsets. They do not measure transcoding every byte. Retain the original full-file checksum workload. Limit repeated parent RSS growth after warmup to 16 MiB. Require successful decoding probes and no leaked stages.
+- bench/media.py samples the release worker and descendants approximately every 15 ms. Elapsed times start after fixture creation. Peak RSS and CPU include fixture creation. Staging bytes are sampled logical lengths excluding source fixtures. Very short processes can escape sampling. CPU percentages use one logical CPU as 100%. When available, nvidia-smi reports device-wide load, not application attribution. Missing metrics are null. Instrumented desktop runs cover the actual WebView, app and helper processes. They drive repeated seeks in all three workspaces and report animation frame gaps. Use Instruments or Windows Performance Recorder on a physical target for GPU attribution and sustained 8K profiling.
+- The exporter streams through FFmpeg with one eligible hardware job. Two independent Performance software jobs may overlap if the queue permits at least three workers and the memory budget permits four image slots. Power Saver requests one encoder thread. Filter and input decoder thread settings apply per input, and codecs can allocate internal workers. An individual allocation ceiling is not a total process memory limit. Oversized preview files are rejected, the export directory is monitored for free space, and the only retained preview proxy is the active one.
+
+### Phase 2 comparison on Cloud Linux
+
+Development snapshots from the shared Debian x64 Xeon VM, four-CPU quota and 32 GiB RAM. Both use the release native-smoke driver with Xvfb and software rendering, the same original 61-second initial and settled sample windows and process-tree RSS. Phase 2 is the retained 699dffe run. Phase 3 is the working build after b44aefa with coalesced seeks. These single observations are sensitive to VM contention. Use the CI results in the PR for packaged platform numbers.
+
+| Measurement | Phase 2 | Phase 3 |
+| --- | ---: | ---: |
+| Instrumented executable bytes | 10,311,160 | 10,589,240 |
+| 100 inputs, startup ms | 1,626 | 1,505 |
+| Initial / settled idle CPU % | 7.05 / 0.065 | 7.24 / 0.098 |
+| Idle / peak MiB | 495.71 / 654.92 | 520.03 / 674.58 |
+| Interaction p95 ms | 179 | 146 |
+| Scroll FPS | 51.02 | 51.69 |
+| 10,000 inputs, selection / queue ms | 675 / 1,408 | 886 / 1,339 |
+| 10,000 inputs, peak MiB | 685.39 | 732.11 |
+| 10,000 inputs, interaction p95 ms | 190 | 168 |
+
+Both builds missed the initial idle CPU, memory, interaction and scroll targets here. The 10,000-input selection slowdown exceeds 25% on this sample. Only 9 file rows and 8 job rows mounted. The Phase 3 release media smoke session peaked at 791.57 MiB and 365.8% sampled CPU with up to four processes. Worst animation frame gaps over twelve consecutive seeks were 137 ms video, 64 ms audio and 64 ms GIF. These include WebKit software rendering. No physical GPU was available.
+
+The initial Phase 3 Apple Silicon packaging check at 91424e0 measured a 6,244,528-byte DMG, exceeding the permanent 10% size gate over 3,635,838 bytes. The prior Phase 2 DMG was 2,761,725 bytes. This remains a release blocker. Do not drop bundled libraries, count only the shell or relax the threshold.

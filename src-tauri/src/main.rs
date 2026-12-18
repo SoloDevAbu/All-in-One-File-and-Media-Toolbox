@@ -216,7 +216,7 @@ async fn media_view(
                 let (file, label) = preview::clip(
                     &path,
                     at,
-                    state.media_dir.path(),
+                    &state.media_dir.path().canonicalize()?,
                     edit.map(|b| *b),
                     track,
                     &ctx,
@@ -561,7 +561,7 @@ fn main() {
                 .prefix("toolbox-preview-")
                 .tempdir()?;
             app.asset_protocol_scope()
-                .allow_directory(media_dir.path(), false)?;
+                .allow_directory(media_dir.path().canonicalize()?, false)?;
             app.manage(Workspace {
                 media_dir,
                 media_clip: Mutex::default(),

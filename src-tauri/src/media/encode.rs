@@ -324,6 +324,10 @@ impl Media {
             );
             cmd.args(["-map", "0:s", "-c:s", "copy"]);
         }
+        if self.preview {
+            // Bound disk use before the post-encode check rejects oversize samples.
+            cmd.args(["-fs", "134217729"]);
+        }
         cmd.args([
             "-map_metadata",
             "-1",

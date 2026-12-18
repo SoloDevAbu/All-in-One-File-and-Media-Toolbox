@@ -3,7 +3,7 @@ use super::{
     runner::{command, input, run},
     Media, Metadata,
 };
-use crate::{files::validate, processing::JobContext};
+use crate::processing::JobContext;
 use anyhow::{ensure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{fs, path::Path};
@@ -11,9 +11,9 @@ use tempfile::{Builder, NamedTempFile};
 
 /// A single seekable source frame, never a full-resolution IPC buffer.
 pub fn still(path: &Path, at: f64, size: u32, ctx: &JobContext) -> Result<String> {
-    validate(path, false)?;
+    super::validate_path(path)?;
     ensure!(
-        (0.0..=604800.).contains(&at) && size <= 896,
+        (0.0..=604800.).contains(&at) && (1..=896).contains(&size),
         "Invalid thumbnail request"
     );
     let temp = NamedTempFile::new()?;
@@ -54,7 +54,7 @@ pub fn still(path: &Path, at: f64, size: u32, ctx: &JobContext) -> Result<String
 }
 /// Overview of a bounded time window. Only peak amplitudes go to the renderer.
 pub fn wave(path: &Path, at: f64, length: f64, track: usize, ctx: &JobContext) -> Result<Vec<u16>> {
-    validate(path, false)?;
+    super::validate_path(path)?;
     ensure!(
         (0.0..=604800.).contains(&at) && (0.001..=120.).contains(&length) && track < 128,
         "Invalid waveform window"
@@ -115,6 +115,7 @@ pub fn clip(
     let mut start = at;
     let mut selected = track;
     if let Some(mut edit) = edit {
+        edit.preview = true;
         edit.validate()?;
         ensure!(
             edit.extra.is_empty(),
@@ -171,7 +172,7 @@ fn proxy(
         cmd.args(["-ss", &start.to_string()]);
     }
     input(&mut cmd, path, 1);
-    cmd.args(["-t", "12", "-threads", "1", "-sn"]);
+    cmd.args(["-t", "12", "-threads", "1", "-sn", "-fs", "12582913"]);
     if visual {
         cmd.args([
             "-map",

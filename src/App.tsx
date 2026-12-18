@@ -504,6 +504,7 @@ export default function App() {
             ) : tool && tool.category !== 6 ? (
               <Suspense fallback={null}>
                 <Studio
+                  key={tool.id}
                   id={tool.id}
                   files={files}
                   busy={discovering}

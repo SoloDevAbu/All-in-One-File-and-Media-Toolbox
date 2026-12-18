@@ -199,6 +199,7 @@ jobs:
           if [[ "$FULL" == true ]]; then
             python bench/native.py "$release/media-toolbox$suffix" 10000 performance/large.json
           fi
+          python bench/desktop_media.py "$release/media-toolbox$suffix" performance/desktop-media.json
           python bench/media.py "$release/examples/media_workload$suffix" performance/media.json "${extra[@]}"
           python bench/check.py performance "$TARGET"
       - uses: actions/upload-artifact@v7

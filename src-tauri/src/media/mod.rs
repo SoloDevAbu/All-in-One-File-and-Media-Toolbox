@@ -10,6 +10,16 @@ pub use probe::{probe, Metadata};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+fn validate_path(path: &Path) -> Result<()> {
+    crate::files::validate(path, false)?;
+    // FFmpeg's image2 demuxer can interpret numbered paths as sequences.
+    ensure!(
+        !path.to_string_lossy().contains('%'),
+        "Rename media paths containing a percent sign before processing"
+    );
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Media {
@@ -50,6 +60,8 @@ pub struct Media {
     pub parts: u8,
     #[serde(skip)]
     pub index: usize,
+    #[serde(skip)]
+    pub preview: bool,
 }
 impl Default for Media {
     fn default() -> Self {
@@ -90,6 +102,7 @@ impl Default for Media {
             pattern: "{name}{suffix}".into(),
             parts: 1,
             index: 1,
+            preview: false,
         }
     }
 }
@@ -121,6 +134,12 @@ impl Media {
             .clamp(1, 4) as u8;
         match self.mode.as_str() {
             "power" => 1,
+            "performance"
+                if self.extra.is_empty()
+                    && !matches!(self.video.as_str(), "auto" | "h264" | "hevc") =>
+            {
+                budget.min(2)
+            }
             "performance" => budget,
             _ => budget.min(2),
         }
@@ -298,6 +317,35 @@ impl Media {
             sources.push(probe(p, ctx)?);
         }
         let m = &sources[0];
+        if self.sequence {
+            ensure!(
+                sources.iter().all(|s| matches!(
+                    s.video.as_str(),
+                    "png" | "mjpeg" | "bmp" | "webp"
+                ) && s.audio.is_empty()
+                    && s.duration <= 0.1),
+                "Use individual PNG, JPEG, BMP or WebP images for a sequence"
+            );
+        }
+        if self.subtitles {
+            ensure!(
+                !m.subtitles.is_empty()
+                    && m.subtitles.iter().all(|s| match self.format.as_str() {
+                        "mkv" => matches!(
+                            s.as_str(),
+                            "ass"
+                                | "subrip"
+                                | "webvtt"
+                                | "ssa"
+                                | "hdmv_pgs_subtitle"
+                                | "dvd_subtitle"
+                        ),
+                        "webm" => s == "webvtt",
+                        _ => s == "mov_text",
+                    }),
+                "Cannot copy these subtitles into the selected container"
+            );
+        }
         let duration = if self.sequence {
             sources.len() as f64 / self.fps / self.speed
         } else if sources.len() > 1 {
@@ -416,6 +464,10 @@ impl Media {
             }
             let encoder = result?;
             let len = output.metadata()?.len();
+            ensure!(
+                !self.preview || len <= 128 * 1024 * 1024,
+                "Preview exceeds 128 MiB"
+            );
             ensure!(len > 0, "Empty export. Check your timeline and streams.");
             if target == 0 || len <= target {
                 let check = probe(output, ctx)?;

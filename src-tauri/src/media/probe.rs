@@ -1,5 +1,5 @@
 use super::runner::*;
-use crate::{files::validate, processing::JobContext};
+use crate::processing::JobContext;
 use anyhow::{ensure, Context, Result};
 use serde::Serialize;
 use std::path::Path;
@@ -16,12 +16,7 @@ pub struct Metadata {
     pub rate: u32,
 }
 pub fn probe(path: &Path, ctx: &JobContext) -> Result<Metadata> {
-    validate(path, false)?;
-    // FFmpeg's image2 demuxer can interpret numbered paths as sequences.
-    ensure!(
-        !path.to_string_lossy().contains('%'),
-        "Rename media paths containing a percent sign before processing"
-    );
+    super::validate_path(path)?;
     let mut cmd = command(true);
     cmd.args(["-show_entries","format=duration,format_name:stream=codec_type,codec_name,width,height,avg_frame_rate,duration,sample_rate:stream_disposition=attached_pic:stream_side_data=rotation","-of","json"]);
     input(&mut cmd, path, 1);

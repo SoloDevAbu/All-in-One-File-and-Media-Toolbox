@@ -129,6 +129,8 @@ pub fn run_guarded(
     });
     let started = Instant::now();
     let mut progress = 2;
+    // Fast probes often finish within a few milliseconds. Back off for long jobs.
+    let mut interval = Duration::from_millis(4);
     let mut checked = Instant::now();
     let status = loop {
         if let Some(dir) = destination {
@@ -173,7 +175,8 @@ pub fn run_guarded(
                 (ctx.progress)(next);
             }
         }
-        thread::sleep(Duration::from_millis(25));
+        thread::sleep(interval);
+        interval = (interval * 2).min(Duration::from_millis(25));
     };
     let errors = err
         .join()

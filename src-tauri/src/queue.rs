@@ -34,7 +34,7 @@ struct State {
     running: HashMap<u64, (Arc<AtomicBool>, bool)>,
     workers: usize,
     image_limit: usize,
-    media: std::collections::HashSet<u64>,
+    media: std::collections::HashMap<u64, bool>,
     refreshed: Option<Instant>,
     next: u64,
     limit: usize,
@@ -212,11 +212,13 @@ impl State {
         let front = self.waiting.front()?;
         if let Operation::Media { edit } = &front.task.options.operation {
             // One hardware session. Limit concurrent software decoders by mode and memory.
-            let parallel = edit.mode == "performance"
+            let parallel = self.limit >= 3
+                && self.image_limit >= 4
+                && edit.mode == "performance"
                 && !matches!(edit.video.as_str(), "auto" | "h264" | "hevc")
                 && edit.extra.is_empty();
             if self.media.len()
-                >= if parallel && self.image_limit > 1 {
+                >= if parallel && self.media.values().all(|allowed| *allowed) {
                     2
                 } else {
                     1
@@ -224,7 +226,7 @@ impl State {
             {
                 return None;
             }
-            self.media.insert(front.job.id);
+            self.media.insert(front.job.id, parallel);
         }
         let pending = self.waiting.pop_front()?;
         let flag = Arc::new(AtomicBool::new(false));

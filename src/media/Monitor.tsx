@@ -1,5 +1,5 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core"
-import { useEffect, useRef, useState, type PointerEvent } from "react"
+import { memo, useEffect, useRef, useState, type PointerEvent } from "react"
 import {
   Play,
   Pause,
@@ -111,7 +111,7 @@ function CropFrame({
     </div>
   )
 }
-export function Wave({ values }: { values: number[] }) {
+const Wave = memo(function Wave({ values }: { values: number[] }) {
   const max = Math.max(1, ...values)
   const count = Math.min(220, values.length)
   return (
@@ -144,7 +144,7 @@ export function Wave({ values }: { values: number[] }) {
       })}
     </svg>
   )
-}
+})
 export default function Monitor({
   file,
   meta,
@@ -176,6 +176,7 @@ export default function Monitor({
   const windowSize = Math.min(120, duration)
   const [offset, setOffset] = useState(0)
   const end = offset + windowSize
+  const fetching = useRef(false)
   const at = Math.max(0, Math.min(time, duration - step))
   const [refresh, redraw] = useState(0)
   function reset() {
@@ -200,12 +201,16 @@ export default function Monitor({
     if (loading || playing || clip || !desktop || !width) return
     let valid = true
     const timer = setTimeout(() => {
+      fetching.current = true
       void request<string>(path, { kind: "still", at, size: 800 })
         .then((url) => {
           if (valid) setFrame(url)
         })
         .catch((err) => {
           if (valid && !String(err).includes("Cancelled")) fail(String(err))
+        })
+        .finally(() => {
+          if (valid) fetching.current = false
         })
     }, 110)
     return () => {
@@ -260,8 +265,12 @@ export default function Monitor({
     refresh,
   ])
   function jump(t: number) {
-    reset()
-    void stop(true)
+    if (loading || playing || clip || fetching.current) {
+      fetching.current = false
+      reset()
+      void stop(true)
+      redraw((v) => v + 1)
+    }
     const next = Math.min(duration, Math.max(0, t))
     if (next < offset || next > end)
       setOffset(
@@ -305,6 +314,7 @@ export default function Monitor({
     const start = from >= duration - 0.02 ? e.start : from
     try {
       await stop()
+      if (id !== serial.current) return
       const res = await request<{ path: string; label: string }>(path, {
         kind: "clip",
         at: start,
