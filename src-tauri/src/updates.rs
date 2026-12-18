@@ -38,6 +38,9 @@ impl Updates {
                 media_toolbox::processing::Operation::Image { edit } => {
                     (edit.relative.clone(), edit.index)
                 }
+                media_toolbox::processing::Operation::Media { edit } => {
+                    (PathBuf::new(), edit.index)
+                }
                 _ => (PathBuf::new(), 1),
             };
             self.retry

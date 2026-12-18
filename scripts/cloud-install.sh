@@ -20,7 +20,7 @@ apt_local() {
 }
 apt_local update
 apt_local install -y --download-only --no-install-recommends \
-  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb
+  libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb nasm libvpx-dev libmp3lame-dev libopus-dev libdav1d-dev
 for package in "$toolbox_base"/archives/*.deb; do
   dpkg-deb -x "$package" "$toolbox_base/sysroot"
 done
@@ -35,3 +35,6 @@ done
 
 pnpm install --frozen-lockfile
 cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+
+export toolbox_lib toolbox_usr
+bash scripts/build-media.sh

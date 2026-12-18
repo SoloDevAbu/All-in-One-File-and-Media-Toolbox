@@ -26,6 +26,8 @@ use updates::Updates;
 
 struct Workspace {
     proxy: Mutex<PreviewCache>,
+    media_clip: Mutex<Option<tempfile::NamedTempFile>>,
+    media_dir: tempfile::TempDir,
     preview_cancel: Mutex<Arc<AtomicBool>>,
     inputs: Mutex<HashMap<PathBuf, PathBuf>>,
     discovery: Mutex<Discovery>,
@@ -133,6 +135,7 @@ async fn stop_preview(app: AppHandle, clear: bool) {
         .unwrap()
         .store(true, Ordering::Release);
     if clear {
+        state.media_clip.lock().unwrap().take();
         let _ = tauri::async_runtime::spawn_blocking(move || {
             *app.state::<Workspace>()
                 .proxy
@@ -141,6 +144,93 @@ async fn stop_preview(app: AppHandle, clear: bool) {
         })
         .await;
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+enum View {
+    Metadata,
+    Still {
+        at: f64,
+        size: u32,
+    },
+    Wave {
+        at: f64,
+        length: f64,
+        track: usize,
+    },
+    Clip {
+        at: f64,
+        track: usize,
+        edit: Option<Box<media_toolbox::media::Media>>,
+    },
+}
+
+#[tauri::command]
+async fn media_view(
+    app: AppHandle,
+    path: PathBuf,
+    request: View,
+) -> Result<serde_json::Value, String> {
+    use media_toolbox::media::{self, preview};
+    use serde_json::json;
+    let state = app.state::<Workspace>();
+    {
+        let inputs = state.inputs.lock().unwrap();
+        if !inputs.contains_key(&path) {
+            return Err("Select the media file first".into());
+        }
+        if let View::Clip {
+            edit: Some(edit), ..
+        } = &request
+        {
+            if edit.sources().any(|p| !inputs.contains_key(p)) {
+                return Err("Select the watermark first".into());
+            }
+        }
+    }
+    let cancel = state.preview_cancel.lock().unwrap().clone();
+    let token = if cancel.load(Ordering::Acquire) {
+        let mut lock = state.preview_cancel.lock().unwrap();
+        if lock.load(Ordering::Acquire) {
+            *lock = Arc::new(AtomicBool::new(false));
+        }
+        lock.clone()
+    } else {
+        cancel
+    };
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<_> {
+        let _guard = PREVIEW.lock().unwrap_or_else(|p| p.into_inner());
+        let ctx = JobContext {
+            cancel: &token,
+            progress: &|_| {},
+        };
+        let state = app.state::<Workspace>();
+        Ok(match request {
+            View::Metadata => json!(media::probe(&path, &ctx)?),
+            View::Wave { at, length, track } => {
+                json!(preview::wave(&path, at, length, track, &ctx)?)
+            }
+            View::Still { at, size } => json!(preview::still(&path, at, size, &ctx)?),
+            View::Clip { at, track, edit } => {
+                let (file, label) = preview::clip(
+                    &path,
+                    at,
+                    state.media_dir.path(),
+                    edit.map(|b| *b),
+                    track,
+                    &ctx,
+                )?;
+                anyhow::ensure!(!token.load(Ordering::Acquire), "Cancelled");
+                let data = json!({"path":file.path(),"label":label});
+                *state.media_clip.lock().unwrap() = Some(file);
+                data
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -257,6 +347,13 @@ async fn submit(
     }
     options.validate().map_err(|e| e.to_string())?;
     let inputs = state.inputs.lock().unwrap();
+    if let Operation::Media { edit } = &options.operation {
+        if edit.sources().any(|p| !inputs.contains_key(p))
+            || (!edit.extra.is_empty() && paths.len() != 1)
+        {
+            return Err("Reselect all merge inputs and watermarks".into());
+        }
+    }
     let updates = state.updates.lock().unwrap();
     let retry = paths.len() == 1
         && !options.overwrite
@@ -290,6 +387,9 @@ async fn submit(
                     .clone()
                     .unwrap_or_else(|| (inputs.get(&source).cloned().unwrap_or_default(), i + 1));
             }
+            if let Operation::Media { edit } = &mut options.operation {
+                edit.index = placement.as_ref().map_or(i + 1, |(_, n)| *n);
+            }
             Task {
                 source,
                 options,
@@ -316,6 +416,14 @@ fn finish_smoke(app: tauri::AppHandle, passed: bool) {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-bundled-media"))
+    {
+        if let Err(e) = media_toolbox::media::self_check() {
+            eprintln!("Bundled media verification failed {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let builder = tauri::Builder::default()
         .setup(|app| {
             let config = app.path().app_config_dir()?.join("destination.json");
@@ -342,6 +450,7 @@ fn main() {
             let queue = Queue::new(move |job| {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
+                        Operation::Media { .. } => "media",
                         Operation::Info => "info",
                         Operation::Image { .. } => "image",
                         Operation::Convert { .. } => "convert",
@@ -357,7 +466,14 @@ fn main() {
                     let _ = handle.emit("jobs-ready", ());
                 }
             });
+            let media_dir = tempfile::Builder::new()
+                .prefix("toolbox-preview-")
+                .tempdir()?;
+            app.asset_protocol_scope()
+                .allow_directory(media_dir.path(), false)?;
             app.manage(Workspace {
+                media_dir,
+                media_clip: Mutex::default(),
                 updates,
                 discovery: Mutex::default(),
                 inputs: Mutex::default(),
@@ -403,6 +519,7 @@ fn main() {
             preview,
             stop_preview,
             image_preview,
+            media_view,
             choose_output,
             output_directory,
             submit,
@@ -434,6 +551,7 @@ fn main() {
         preview,
         stop_preview,
         image_preview,
+        media_view,
         choose_output,
         output_directory,
         submit,

@@ -48,12 +48,55 @@ jobs:
           pnpm test --reporter=default --reporter=junit --outputFile.junit=reports/frontend.xml
           pnpm build
           pnpm test:e2e
+      - name: Restore verified media runtime
+        id: runtime
+        uses: actions/cache/restore@v4
+        with:
+          path: src-tauri/runtime
+          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/pack-media.py') }}
+      - name: Set up the UCRT media toolchain
+        if: runner.os == 'Windows' && steps.runtime.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make diffutils curl tar gzip python mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libvpx mingw-w64-ucrt-x86_64-lame
+            mingw-w64-ucrt-x86_64-opus mingw-w64-ucrt-x86_64-dav1d
+            mingw-w64-ucrt-x86_64-zlib
+      - name: Build Windows media runtime
+        if: runner.os == 'Windows' && steps.runtime.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          bash scripts/build-media.sh 2>&1 | tee reports/media.log || {
+            tail -15 reports/media.log | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: Build Apple Silicon media runtime
+        if: runner.os == 'macOS' && steps.runtime.outputs.cache-hit != 'true'
+        run: |
+          brew install pkgconf libvpx lame opus dav1d
+          bash scripts/build-media.sh 2>&1 | tee reports/media.log || {
+            tail -15 reports/media.log | sed 's/^/::error::/'
+            exit 1
+          }
+      - uses: actions/cache/save@v4
+        if: steps.runtime.outputs.cache-hit != 'true'
+        with:
+          path: src-tauri/runtime
+          key: ${{ steps.runtime.outputs.cache-primary-key }}
       - name: Rust
         working-directory: src-tauri
         run: |
           cargo fmt --all --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked 2>&1 | tee ../reports/rust.log
+          cargo test --locked 2>&1 | tee ../reports/rust.log || {
+            tail -22 ../reports/rust.log | cut -c1-1200 | sed 's/^/::error::/'
+            exit 1
+          }
       - name: Check the native webview and Rust bridge
         run: |
           pnpm tauri build --debug --no-bundle --features native-smoke
@@ -68,7 +111,7 @@ jobs:
             test-results/
             playwright-report/
       - name: Package release
-        run: pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
+        run: pnpm tauri build --config src-tauri/media.conf.json --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
       - name: Install Windows package and verify x64 executable
         if: runner.os == 'Windows'
         shell: pwsh
@@ -81,6 +124,12 @@ jobs:
           $bytes = [System.IO.File]::ReadAllBytes($binary)
           $offset = [BitConverter]::ToInt32($bytes, 60)
           if ([BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x8664) { throw "Expected x64" }
+          $previousPath = $env:PATH
+          $env:PATH = "$env:SystemRoot\System32"
+          try {
+            $probe = Start-Process -FilePath $binary -ArgumentList '--verify-bundled-media' -Wait -PassThru
+            if ($probe.ExitCode -ne 0) { throw "Bundled media check failed" }
+          } finally { $env:PATH = $previousPath }
       - name: Compress Apple Silicon disk image and verify DMG checksum
         if: runner.os == 'macOS'
         run: |
@@ -112,6 +161,7 @@ jobs:
             echo "::error::The packaged executable is missing or lacks ARM64 support"
             exit 1
           fi
+          env PATH=/usr/bin:/bin "$executable" --verify-bundled-media
       - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.target }}

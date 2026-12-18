@@ -34,6 +34,7 @@ struct State {
     running: HashMap<u64, (Arc<AtomicBool>, bool)>,
     workers: usize,
     image_limit: usize,
+    media: std::collections::HashSet<u64>,
     refreshed: Option<Instant>,
     next: u64,
     limit: usize,
@@ -77,7 +78,7 @@ impl Queue {
         if tasks.iter().any(|t| {
             matches!(
                 t.options.operation,
-                Operation::Convert { .. } | Operation::Image { .. }
+                Operation::Convert { .. } | Operation::Image { .. } | Operation::Media { .. }
             )
         }) {
             state.refresh_budget();
@@ -167,7 +168,9 @@ impl Queue {
                 }
             }
             (self.notify)(&job);
-            self.state.lock().unwrap().running.remove(&job.id);
+            let mut state = self.state.lock().unwrap();
+            state.running.remove(&job.id);
+            state.media.remove(&job.id);
         }
     }
 }
@@ -193,13 +196,30 @@ impl State {
         }
         let image = matches!(
             self.waiting.front()?.task.options.operation,
-            Operation::Convert { .. } | Operation::Image { .. }
+            Operation::Convert { .. } | Operation::Image { .. } | Operation::Media { .. }
         );
         if image {
             self.refresh_budget();
             if self.running.values().filter(|(_, image)| *image).count() >= self.image_limit {
                 return None;
             }
+        }
+        let front = self.waiting.front()?;
+        if let Operation::Media { edit } = &front.task.options.operation {
+            // One hardware session. Limit concurrent software decoders by mode and memory.
+            let parallel = edit.mode == "performance"
+                && !matches!(edit.video.as_str(), "auto" | "h264" | "hevc")
+                && edit.extra.is_empty();
+            if self.media.len()
+                >= if parallel && self.image_limit > 1 {
+                    2
+                } else {
+                    1
+                }
+            {
+                return None;
+            }
+            self.media.insert(front.job.id);
         }
         let pending = self.waiting.pop_front()?;
         let flag = Arc::new(AtomicBool::new(false));
