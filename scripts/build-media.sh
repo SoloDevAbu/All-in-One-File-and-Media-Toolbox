@@ -19,8 +19,11 @@ opts=()
 case "$(uname -s)" in
   Darwin)
     opts+=(--enable-videotoolbox --enable-encoder=h264_videotoolbox,hevc_videotoolbox --install-name-dir=@rpath)
-    export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig"
-    opts+=("--extra-cflags=-I$(brew --prefix)/include" "--extra-ldflags=-L$(brew --prefix)/lib -Wl,-headerpad_max_install_names")
+    (cd "$build" && bash "$root/scripts/mac-codecs.sh")
+    cp "$build"/codecs/vpx-*.txt "$out/"
+    export PKG_CONFIG_PATH="$build/codecs/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+    opts+=(--optflags=-Oz --enable-lto)
+    opts+=("--extra-cflags=-I$build/codecs/include -I$(brew --prefix)/include" "--extra-ldflags=-L$build/codecs/lib -L$(brew --prefix)/lib -Wl,-dead_strip,-headerpad_max_install_names")
     ;;
   MINGW*|MSYS*|UCRT*) opts+=(--enable-d3d11va --enable-mediafoundation --enable-encoder=h264_mf,hevc_mf);;
   Linux)

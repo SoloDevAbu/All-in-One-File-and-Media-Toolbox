@@ -52,6 +52,8 @@ def link(dst):
                 ["install_name_tool", "-id", "@loader_path/" + dst.name, dst],
                 check=True,
             )
+        # Preserve all exported symbols required by the dynamic loader.
+        subprocess.run(["strip", "-x", dst], check=True)
         subprocess.run(["codesign", "--force", "-s", "-", dst], check=True)
     if win:
         for name in re.findall(r"(?i)DLL Name: (\S+)", output("objdump", "-p", dst)):
@@ -83,4 +85,7 @@ assert "--disable-network" in version and not any(
 encoders = output(ffmpeg, "-hide_banner", "-encoders")
 for name in ("libvpx-vp9", "libmp3lame", "libopus", "gif", "aac", "mpeg4"):
     assert name in encoders, name
+if mac:
+    assert not any(p.name.startswith("libvpx") for p in target.glob("*.dylib"))
+    assert "h264_videotoolbox" in encoders and "hevc_videotoolbox" in encoders
 print(version)

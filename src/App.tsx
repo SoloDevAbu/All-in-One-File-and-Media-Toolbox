@@ -76,7 +76,38 @@ export function mergeFiles(current: Input[], incoming: Info[]) {
   return [...map.values()].slice(0, 16384)
 }
 
+// Notify WebView2 on transitions only. A single timeout expires after the last
+// interaction and never polls. Normal memory policy resumes before editing.
+function useMemoryHint() {
+  useEffect(() => {
+    if (!desktop || !navigator.userAgent.includes("Windows")) return
+    let idle = false
+    const hint = (value: boolean) => {
+      if (value === idle) return
+      idle = value
+      void invoke("memory_hint", { idle }).catch(() => {})
+    }
+    const rest = () => hint(true)
+    let timer = setTimeout(rest, 5000)
+    function wake() {
+      clearTimeout(timer)
+      hint(false)
+      timer = setTimeout(rest, 5000)
+    }
+    const events = ["pointerdown", "keydown", "wheel", "focus", "drop"]
+    events.forEach((name) =>
+      window.addEventListener(name, wake, { passive: true }),
+    )
+    return () => {
+      clearTimeout(timer)
+      events.forEach((name) => window.removeEventListener(name, wake))
+      hint(false)
+    }
+  }, [])
+}
+
 export default function App() {
+  useMemoryHint()
   const [page, setPage] = useState<Page>("Dashboard")
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("")

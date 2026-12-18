@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: src-tauri/runtime
-          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/pack-media.py') }}
+          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/pack-media.py','scripts/mac-codecs.sh') }}
       - name: Set up the UCRT media toolchain
         if: runner.os == 'Windows' && steps.runtime.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2
@@ -78,7 +78,7 @@ jobs:
       - name: Build Apple Silicon media runtime
         if: runner.os == 'macOS' && steps.runtime.outputs.cache-hit != 'true'
         run: |
-          brew install pkgconf libvpx lame opus dav1d
+          brew install pkgconf lame opus dav1d
           bash scripts/build-media.sh 2>&1 | tee reports/media.log || {
             tail -15 reports/media.log | sed 's/^/::error::/'
             exit 1
@@ -162,6 +162,7 @@ jobs:
             exit 1
           }
           executable="${app[0]}/Contents/MacOS/$binary"
+          python3 bench/components.py "${app[0]}"
           if [[ ! -x "$executable" ]] || ! lipo "$executable" -verify_arch arm64; then
             echo "::error::The packaged executable is missing or lacks ARM64 support"
             exit 1

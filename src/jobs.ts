@@ -11,12 +11,18 @@ export const subscribe = (notify: () => void) => {
 let version = 0
 let outstanding = 0
 let pending = false
-let history: Job[] = []
-try {
-  const saved = JSON.parse(localStorage.getItem("history.v1") ?? "[]")
-  if (Array.isArray(saved)) history = saved.slice(0, 50)
-} catch {
-  /* Corrupt or unavailable storage starts with an empty history. */
+let history: Job[] | undefined
+export function jobHistory(): Job[] {
+  if (!history) {
+    history = []
+    try {
+      const saved = JSON.parse(localStorage.getItem("history.v1") ?? "[]")
+      if (Array.isArray(saved)) history = saved.slice(0, 50)
+    } catch {
+      // An unavailable store must not prevent queue processing.
+    }
+  }
+  return history
 }
 
 const records = new Map<number, Job>()
@@ -92,7 +98,6 @@ function persist() {
 export const jobVersion = () => version
 export const jobCount = () => outstanding
 export const jobError = () => storageError
-export const jobHistory = () => history
 export const jobLength = () => order.length
 export const jobAt = (index: number) =>
   records.get(order[order.length - 1 - index])!
@@ -114,7 +119,7 @@ export function clearJobs(past: boolean) {
 export function applyJobs(jobs: Job[], more: boolean) {
   pending = more
   const completed: Job[] = []
-  let stamp = Math.max(Date.now(), (history[0]?.id ?? 0) + 1)
+  let stamp = 0
   for (const job of jobs) {
     const old = records.get(job.id)
     if (!old) order.push(job.id)
@@ -126,11 +131,12 @@ export function applyJobs(jobs: Job[], more: boolean) {
     else {
       finished.add(job.id)
       if (job.status !== "Completed") failed.add(job.id)
+      if (!stamp) stamp = Math.max(Date.now(), (jobHistory()[0]?.id ?? 0) + 1)
       completed.push({ ...job, id: stamp++ })
     }
   }
   if (completed.length) {
-    history = [...completed.reverse(), ...history].slice(0, 50)
+    history = [...completed.reverse(), ...jobHistory()].slice(0, 50)
     persist()
   }
   if (finished.size > 16384) {

@@ -27,7 +27,7 @@ use updates::Updates;
 struct Workspace {
     proxy: Mutex<PreviewCache>,
     media_clip: Mutex<Option<tempfile::NamedTempFile>>,
-    media_dir: tempfile::TempDir,
+    media_dir: Mutex<Option<tempfile::TempDir>>,
     preview_cancel: Mutex<Arc<AtomicBool>>,
     inputs: Mutex<HashMap<PathBuf, PathBuf>>,
     discovery: Mutex<Discovery>,
@@ -213,14 +213,22 @@ async fn media_view(
             }
             View::Still { at, size } => json!(preview::still(&path, at, size, &ctx)?),
             View::Clip { at, track, edit } => {
-                let (file, label) = preview::clip(
-                    &path,
-                    at,
-                    &state.media_dir.path().canonicalize()?,
-                    edit.map(|b| *b),
-                    track,
-                    &ctx,
-                )?;
+                // A user who only inspects or edits files needs no preview directory
+                // or asset grant. The preview mutex serializes first use.
+                let directory = {
+                    let mut slot = state.media_dir.lock().unwrap();
+                    if slot.is_none() {
+                        let dir = tempfile::Builder::new()
+                            .prefix("toolbox-preview-")
+                            .tempdir()?;
+                        app.asset_protocol_scope()
+                            .allow_directory(dir.path().canonicalize()?, false)?;
+                        *slot = Some(dir);
+                    }
+                    slot.as_ref().unwrap().path().canonicalize()?
+                };
+                let (file, label) =
+                    preview::clip(&path, at, &directory, edit.map(|b| *b), track, &ctx)?;
                 anyhow::ensure!(!token.load(Ordering::Acquire), "Cancelled");
                 let data = json!({"path":file.path(),"label":label});
                 *state.media_clip.lock().unwrap() = Some(file);
@@ -318,6 +326,37 @@ async fn choose_output(
     temp.persist(&state.config).map_err(|e| e.to_string())?;
     *current = dir.clone();
     Ok(dir)
+}
+
+// WebView2 can trim its own caches when idle. Leave older runtimes alone.
+#[tauri::command]
+fn memory_hint(window: tauri::WebviewWindow, idle: bool) {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+        // SAFETY: with_webview runs on the owning UI thread. The controller and
+        // checked COM interface stay inside the callback and outlive both calls.
+        let _ = window.with_webview(move |view| unsafe {
+            if let Ok(webview) = view
+                .controller()
+                .CoreWebView2()
+                .and_then(|v| v.cast::<ICoreWebView2_19>())
+            {
+                let level = if idle {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                } else {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                };
+                let _ = webview.SetMemoryUsageTargetLevel(level);
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (window, idle);
 }
 
 #[tauri::command]
@@ -557,13 +596,8 @@ fn main() {
                     let _ = handle.emit("jobs-ready", ());
                 }
             });
-            let media_dir = tempfile::Builder::new()
-                .prefix("toolbox-preview-")
-                .tempdir()?;
-            app.asset_protocol_scope()
-                .allow_directory(media_dir.path().canonicalize()?, false)?;
             app.manage(Workspace {
-                media_dir,
+                media_dir: Mutex::default(),
                 media_clip: Mutex::default(),
                 updates,
                 discovery: Mutex::default(),
@@ -603,6 +637,7 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            memory_hint,
             choose_inputs,
             read_inputs,
             release_inputs,
@@ -636,6 +671,7 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        memory_hint,
         choose_inputs,
         read_inputs,
         release_inputs,
