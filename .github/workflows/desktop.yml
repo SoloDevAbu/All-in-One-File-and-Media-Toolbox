@@ -78,7 +78,7 @@ jobs:
       - name: Build Apple Silicon media runtime
         if: runner.os == 'macOS' && steps.runtime.outputs.cache-hit != 'true'
         run: |
-          brew install pkgconf lame opus dav1d
+          brew install pkgconf cmake dav1d
           bash scripts/build-media.sh 2>&1 | tee reports/media.log || {
             tail -8 reports/media.log | sed 's/^/::error::/'
             exit 1

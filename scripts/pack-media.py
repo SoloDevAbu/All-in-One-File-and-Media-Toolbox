@@ -24,7 +24,7 @@ if mac:
     mac_lib_dirs = [
         prefix / "lib",
         brew / "lib",
-        *(brew / "opt" / pkg / "lib" for pkg in ("dav1d", "opus", "lame")),
+        brew / "opt" / "dav1d" / "lib",
     ]
 
 
@@ -120,6 +120,9 @@ if mac:
         r"/lib(?:av(?:device|filter|format|codec|util)|sw(?:resample|scale))\.",
         output("otool", "-L", target / library),
     ), "FFmpeg is still linked as separate libraries"
-    assert not any(p.name.startswith("libvpx") for p in target.glob("*.dylib"))
+    assert not any(
+        p.name.startswith(("libvpx", "libmp3lame", "libmpg123", "libopus"))
+        for p in target.glob("*.dylib")
+    ), "Unexpected duplicate codec libraries"
     assert "h264_videotoolbox" in encoders and "hevc_videotoolbox" in encoders
 print(version)

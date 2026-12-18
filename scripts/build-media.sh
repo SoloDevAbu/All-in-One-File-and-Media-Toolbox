@@ -22,7 +22,7 @@ case "$(uname -s)" in
   Darwin)
     opts+=(--enable-videotoolbox --enable-encoder=h264_videotoolbox,hevc_videotoolbox --install-name-dir=@rpath)
     (cd "$build" && bash "$root/scripts/mac-codecs.sh")
-    cp "$build"/codecs/vpx-*.txt "$out/"
+    cp "$build"/codecs/{vpx,lame,opus}-*.txt "$out/"
     export PKG_CONFIG_PATH="$build/codecs/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
     linkage=(--enable-static --disable-shared --enable-pic)
     targets=(-f Makefile -f "$root/scripts/apple-media.mk" apple-runtime)

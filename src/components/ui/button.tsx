@@ -9,5 +9,7 @@ const buttonVariants = cva(
 
 export function Button({ asChild, className, ...props }: ComponentProps<"button"> & { asChild?: boolean }) {
   const Component = asChild ? Slot : "button"
-  return <Component data-slot="button" className={cn(buttonVariants(), className)} {...props} />
+  // Avoid initializing the Tailwind merge tables until a caller overrides styles.
+  const base = buttonVariants()
+  return <Component data-slot="button" className={className ? cn(base, className) : base} {...props} />
 }
