@@ -74,7 +74,9 @@ cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 pnpm exec playwright install chromium
 ```
 
-For native development and Rust media tests build the runtime once with `bash scripts/build-media.sh`. Cloud installation runs this automatically. On Apple Silicon install `brew install pkgconf libvpx lame opus dav1d`. On Windows run the script from an MSYS2 UCRT64 shell with the packages listed in the Desktop workflow. Run Cargo and Tauri with the MSVC toolchain. On Linux install a C toolchain, nasm, pkg-config and development headers for zlib, libvpx, LAME, Opus and dav1d. Build-time downloads need network access. End users do not need any command-line tools.
+For native development and Rust media tests build the runtime once with `bash scripts/build-media.sh`. Cloud installation runs this automatically. On Apple Silicon install `brew install pkgconf lame opus dav1d`. On Windows run the script from an MSYS2 UCRT64 shell with the packages listed in the Desktop workflow. Run Cargo and Tauri with the MSVC toolchain. On Linux install a C toolchain, nasm, pkg-config and development headers for zlib, libvpx, LAME, Opus and dav1d. Build-time downloads need network access. End users do not need any command-line tools.
+
+For Apple Silicon, use Xcode command-line tools and a clean runtime directory when switching from a previous build. The script verifies and builds libvpx 1.16.0, then links the FFmpeg libraries into one replaceable dylib shared by FFmpeg and FFprobe. Keep the entire runtime directory together. The installed-app check encodes, probes and decodes VP8 and VP9 with a restricted PATH. See [DEPENDENCIES.md](DEPENDENCIES.md) for licensing and [PERFORMANCE.md](PERFORMANCE.md) for the complete installer budget.
 
 Use `pnpm dev` for browser development on port 3000 or `pnpm tauri dev` for desktop development. The browser can preview navigation and select files. Processing, thumbnails and output folders use the desktop runtime. Desktop development starts Vite automatically and needs port 3000 free. Edit React in src and Rust in src-tauri. The shadcn/ui Button is local to src/components/ui. Tailwind runs through the Vite plugin.
 

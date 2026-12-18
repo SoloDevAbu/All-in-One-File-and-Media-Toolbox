@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: src-tauri/runtime
-          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/pack-media.py','scripts/mac-codecs.sh') }}
+          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
       - name: Set up the UCRT media toolchain
         if: runner.os == 'Windows' && steps.runtime.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2

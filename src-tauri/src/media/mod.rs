@@ -584,17 +584,24 @@ pub fn self_check() -> Result<()> {
         probe(&path, &ctx)?.width == 128,
         "Invalid installed test fixture"
     );
-    let out = dir.path().canonicalize()?.join("test.webm");
-    Media {
-        format: "webm".into(),
-        video: "vp8".into(),
-        audio: "none".into(),
-        ..Default::default()
+    for codec in ["vp8", "vp9"] {
+        let out = path.with_file_name(format!("{codec}.webm"));
+        Media {
+            format: "webm".into(),
+            video: codec.into(),
+            audio: "none".into(),
+            ..Default::default()
+        }
+        .export(&path, &out, &ctx)?;
+        ensure!(
+            probe(&out, &ctx)?.video == codec,
+            "{codec} encoder unavailable"
+        );
+        let mut decode = runner::command(false);
+        decode.arg("-xerror");
+        runner::input(&mut decode, &out, 1);
+        decode.args(["-f", "null", "-"]);
+        runner::run(decode, &ctx, 0.5, 30)?;
     }
-    .export(&path, &out, &ctx)?;
-    ensure!(
-        probe(&out, &ctx)?.video == "vp8",
-        "WebM encoder unavailable"
-    );
     Ok(())
 }

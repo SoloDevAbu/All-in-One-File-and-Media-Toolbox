@@ -83,9 +83,13 @@ assert "--disable-network" in version and not any(
 )
 (target / "BUILD.txt").write_text(version)
 encoders = output(ffmpeg, "-hide_banner", "-encoders")
-for name in ("libvpx-vp9", "libmp3lame", "libopus", "gif", "aac", "mpeg4"):
+for name in ("libvpx ", "libvpx-vp9", "libmp3lame", "libopus", "gif", "aac", "mpeg4"):
     assert name in encoders, name
 if mac:
+    library = "libtoolbox-media.dylib"
+    for tool in ("ffmpeg", "ffprobe"):
+        assert "@loader_path/" + library in output("otool", "-L", target / tool)
+    assert (target / library).is_file()
     assert not any(p.name.startswith("libvpx") for p in target.glob("*.dylib"))
     assert "h264_videotoolbox" in encoders and "hevc_videotoolbox" in encoders
 print(version)

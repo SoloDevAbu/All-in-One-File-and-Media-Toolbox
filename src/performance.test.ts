@@ -9,6 +9,7 @@ import {
   jobHistory,
   subscribe,
 } from "./jobs"
+import { watchIdle } from "./memory"
 import { clearPreviews, preview } from "./previews"
 import type { Info, Job } from "./model"
 
@@ -91,4 +92,65 @@ test("preview generation serializes decodes and drops unmounted and evicted entr
   expect(await get(first)).toBe("x")
   expect(invoke).toHaveBeenCalledTimes(130)
   clearPreviews()
+})
+
+test("idle memory hint is one-shot and defers to playback and queued work", () => {
+  vi.useFakeTimers()
+  const hint = vi.fn()
+  const player = document.createElement("video")
+  document.body.append(player)
+  const stop = watchIdle(hint)
+  try {
+    vi.advanceTimersByTime(60000)
+    expect(hint.mock.calls).toEqual([[true]])
+    let playing = true
+    Object.defineProperty(player, "paused", { get: () => !playing })
+    player.dispatchEvent(new Event("play"))
+    vi.advanceTimersByTime(60000)
+    expect(hint.mock.calls).toEqual([[true], [false]])
+    playing = false
+    player.dispatchEvent(new Event("pause"))
+    const job: Job = {
+      id: 42, source: "input", status: "Running", progress: 10,
+      options: {
+        operation: { tool: "info" }, directory: null, suffix: "",
+        overwrite: false, report: false,
+      },
+    }
+    applyJobs([job], false)
+    vi.advanceTimersByTime(60000)
+    expect(hint).toHaveBeenCalledTimes(2)
+    applyJobs([{ ...job, status: "Completed" }], false)
+    vi.advanceTimersByTime(5000)
+    expect(hint).toHaveBeenLastCalledWith(true)
+    window.dispatchEvent(new Event("keydown"))
+    expect(hint).toHaveBeenLastCalledWith(false)
+  } finally {
+    stop()
+    player.remove()
+    clearJobs(false)
+    clearJobs(true)
+    vi.useRealTimers()
+  }
+})
+
+test("inactive thumbnail cache retains recent entries and releases older ones", async () => {
+  vi.useFakeTimers()
+  try {
+    const read = (info: Info) => new Promise((resolve) => preview(info, resolve))
+    const files = Array.from({ length: 20 }, (_, i) => ({
+      path: String(i), name: String(i), format: "png", size: 100, modified: null, image: true,
+    }))
+    vi.mocked(invoke).mockResolvedValue("initial")
+    for (const file of files) await read(file)
+    vi.mocked(invoke).mockResolvedValue("regenerated")
+    vi.advanceTimersByTime(59000)
+    expect(await read(files[0])).toBe("initial")
+    vi.advanceTimersByTime(60000)
+    expect(await read(files[0])).toBe("initial")
+    expect(await read(files[1])).toBe("regenerated")
+  } finally {
+    clearPreviews()
+    vi.useRealTimers()
+  }
 })

@@ -7,13 +7,27 @@ const budget = 8 * 1024 * 1024
 let bytes = 0
 let running = false
 let generation = 0
+let trimTimer: ReturnType<typeof setTimeout> | undefined
 
 function cacheImage(info: Info, url: string) {
   if (cache.has(info)) return
   cache.set(info, url)
   bytes += url.length * 2
+  trim(budget, 128)
+  scheduleTrim()
+}
+
+// Keep an immediate scroll-back buffer, then shed older thumbnails. Images in
+// mounted rows remain visible and pending work is independent of this cache.
+function scheduleTrim() {
+  clearTimeout(trimTimer)
+  if (cache.size > 16 || bytes > budget / 8) {
+    trimTimer = setTimeout(() => trim(budget / 8, 16), 60_000)
+  }
+}
+function trim(limit: number, count: number) {
   for (const [key, image] of cache) {
-    if (bytes <= budget && cache.size <= 128) break
+    if (bytes <= limit && cache.size <= count) break
     cache.delete(key)
     bytes -= image.length * 2
   }
@@ -83,6 +97,7 @@ export function preview(file: Info, show: (url: string) => void) {
   if (hit) {
     cache.delete(file)
     cache.set(file, hit)
+    scheduleTrim()
     show(hit)
     return
   }
@@ -98,6 +113,7 @@ export function preview(file: Info, show: (url: string) => void) {
   }
 }
 export function clearPreviews() {
+  clearTimeout(trimTimer)
   generation++
   pending.clear()
   cache.clear()

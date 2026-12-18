@@ -5,6 +5,7 @@ The review used the resolved Cargo and pnpm manifests. The following licenses pe
 | Component | License |
 | --- | --- |
 | Tauri runtime, build crate, JavaScript API and CLI | MIT or Apache-2.0 |
+| webview2-com 0.39 and windows-core 0.62 | MIT and MIT or Apache-2.0 respectively. Windows-only WebView2 memory policy. |
 | rfd native dialogs | MIT |
 | image with JPEG, PNG, WebP, BMP, TIFF and ICO features | MIT or Apache-2.0 |
 | fast_image_resize 6.2, resvg and usvg 0.51 | MIT or Apache-2.0 |
@@ -52,6 +53,8 @@ FFmpeg and FFprobe share one runtime for decoding, encoding, muxing, filtering, 
 | libopus and zlib | BSD-style Opus license with separate patent grants, zlib license for compression support. |
 | font8x8 0.3.1, fs2 0.4.3 and http-range 0.1.6 | MIT, MIT or Apache-2.0, and MIT respectively. Bitmap text, free-space monitoring and local asset range support. |
 | VideoToolbox and Media Foundation | OS components used through platform APIs. Availability and hardware support vary. |
+
+On Apple Silicon, scripts/mac-codecs.sh verifies the [libvpx 1.16.0 source](https://codeload.github.com/webmproject/libvpx/tar.gz/refs/tags/v1.16.0) and includes its LICENSE and PATENTS. Its 8-bit realtime encoders match the app’s YUV420p exports. FFmpeg supplies VP8 and VP9 decoding. The FFmpeg configure flags for static archives describe an intermediate build step. scripts/apple-media.mk links those archives and the BSD libvpx encoder into libtoolbox-media.dylib and links both command-line programs dynamically to that library. Retain the makefile with the corresponding sources and build flags so recipients can rebuild and replace it.
 
 The runtime includes FFmpeg's LGPL text and the CI package copies the notices under docs/media-notices. The codec attribution files there are from Debian copyright inventories, including packaging notes and references to system license directories. The Rust notices come from the locked crates. Before commercial release, reconcile them with each actual Homebrew and MSYS2 package, including any compiler support libraries. Publish the complete corresponding source of the exact LGPL binaries, patches, configuration and build scripts alongside the binaries, and permit replacement, relinking and reverse engineering for debugging modifications. Preserve the source and notices beyond artifact expiry. Review [FFmpeg's legal checklist](https://ffmpeg.org/legal.html). Package manager versions can change on cache rebuilds.
 

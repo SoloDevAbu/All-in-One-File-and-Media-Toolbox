@@ -16,12 +16,16 @@ echo "accaca88bdcfa2ee534ab8fbd49c8d6ec204067f203e4113e02dc9c8cb8446b0  ffmpeg.t
 tar -xzf ffmpeg.tar.gz
 cd FFmpeg-n8.1.4
 opts=()
+linkage=(--disable-static --enable-shared)
+targets=(install)
 case "$(uname -s)" in
   Darwin)
     opts+=(--enable-videotoolbox --enable-encoder=h264_videotoolbox,hevc_videotoolbox --install-name-dir=@rpath)
     (cd "$build" && bash "$root/scripts/mac-codecs.sh")
     cp "$build"/codecs/vpx-*.txt "$out/"
     export PKG_CONFIG_PATH="$build/codecs/lib/pkgconfig:$(brew --prefix)/lib/pkgconfig"
+    linkage=(--enable-static --disable-shared --enable-pic)
+    targets=(-f Makefile -f "$root/scripts/apple-media.mk" apple-runtime)
     opts+=(--optflags=-Oz --enable-lto)
     opts+=("--extra-cflags=-I$build/codecs/include -I$(brew --prefix)/include" "--extra-ldflags=-L$build/codecs/lib -L$(brew --prefix)/lib -Wl,-dead_strip,-headerpad_max_install_names")
     ;;
@@ -43,7 +47,7 @@ esac
   --enable-bsf=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata,vp9_superframe \
   --enable-filter=scale,format,fps,setsar,setpts,asetpts,trim,atrim,crop,transpose,hflip,vflip,pad,overlay,split,palettegen,paletteuse,concat,amix,volume,afade,loudnorm,atempo,aresample,aformat,anull,null,color,sine,testsrc2,anullsrc,showwavespic,apad,rotate \
   "${opts[@]}"
-make -j"${JOBS:-4}" install
+make -j"${JOBS:-4}" "${targets[@]}"
 cp COPYING.LGPLv2.1 "$out/FFmpeg-LGPL.txt"
 cp ffbuild/config.sh "$build/configuration.txt" 2>/dev/null || cp config.h "$build/configuration.txt"
 cd "$root"
