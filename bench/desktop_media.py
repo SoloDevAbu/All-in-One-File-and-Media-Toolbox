@@ -56,12 +56,12 @@ def measure(binary):
         timings = {e["timeline"]: e for e in events if "timeline" in e}
         if set(timings) != {"video", "audio", "gif"}:
             raise RuntimeError("Missing native media timeline measurements")
-        return dict(
-            peak_mib=round(peak, 2),
-            peak_cpu_pct=round(cpu, 2),
-            max_processes=workers,
-            timelines=timings,
-        )
+        return {
+            "peak_mib": round(peak, 2),
+            "peak_cpu_pct": round(cpu, 2),
+            "max_processes": workers,
+            "timelines": timings,
+        }
 
 
 if __name__ == "__main__":

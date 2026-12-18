@@ -170,6 +170,13 @@ export default function Monitor({
   const [local, setLocal] = useState("")
   const player = useRef<HTMLVideoElement>(null)
   const serial = useRef(0)
+  const reading = useRef<AbortController | null>(null)
+  useEffect(
+    () => () => {
+      if (clip?.url.startsWith("blob:")) URL.revokeObjectURL(clip.url)
+    },
+    [clip?.url],
+  )
   const duration = meta.duration
   const width = meta.width
   const step = 1 / (meta.fps || 30)
@@ -180,6 +187,7 @@ export default function Monitor({
   const at = Math.max(0, Math.min(time, duration - step))
   const [refresh, redraw] = useState(0)
   function reset() {
+    reading.current?.abort()
     serial.current++
     player.current?.pause()
     setClip(undefined)
@@ -193,6 +201,7 @@ export default function Monitor({
       return () => URL.revokeObjectURL(url)
     }
     return () => {
+      reading.current?.abort()
       serial.current++
       void stop(true)
     }
@@ -321,13 +330,34 @@ export default function Monitor({
         track: e.track,
         edit: demo ? e : null,
       })
-      if (id === serial.current)
-        setClip({
-          url: convertFileSrc(res.path),
-          at: demo ? e.start : start,
-          label: res.label,
-          demo,
-        })
+      if (id !== serial.current) return
+      let url = convertFileSrc(res.path)
+      // WebKit media loaders can reject a custom scheme even when a scoped
+      // asset request succeeds. Only load the capped, encoded playback proxy.
+      if (/\.(webm|wav)$/i.test(res.path)) {
+        const controller = new AbortController()
+        reading.current = controller
+        const response = await fetch(url, { signal: controller.signal })
+        if (!response.ok)
+          throw new Error("Preview read failed (" + response.status + ")")
+        const blob = await response.blob()
+        if (id !== serial.current) return
+        if (blob.size > 12 * 1024 * 1024 || blob.size === 0)
+          throw new Error("Invalid proxy size")
+        url = URL.createObjectURL(
+          blob.slice(
+            0,
+            blob.size,
+            res.path.endsWith(".wav") ? "audio/wav" : "video/webm",
+          ),
+        )
+      }
+      setClip({
+        url,
+        at: demo ? e.start : start,
+        label: res.label,
+        demo,
+      })
     } catch (err) {
       if (id === serial.current) fail(String(err))
     } finally {

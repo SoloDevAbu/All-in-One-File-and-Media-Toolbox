@@ -16,6 +16,11 @@
         ),
       )
     ).click()
+  const clickPause = async (sample) => {
+    const pause = await wait(() => document.querySelector('[title="Pause"]'))
+    pause.click()
+    await wait(() => sample.paused)
+  }
   const see = async (name) => {
     await wait(
       () =>
@@ -158,6 +163,25 @@
       }
       await click("Preview export")
       await wait(() => document.querySelector(".sampleDetail"))
+      const sample = document.querySelector(".screen video, .screen img")
+      await wait(() =>
+        kind === "gif"
+          ? sample.naturalWidth > 0
+          : (sample.currentTime > 0.1 &&
+              (kind === "audio" || sample.videoWidth > 0)) ||
+            sample.error,
+      )
+      await invoke("measure", {
+        sample: {
+          playback: kind,
+          time: sample.currentTime || 0,
+          error: sample.error?.code || 0,
+        },
+      })
+      if (sample.error) throw new Error("Media error " + sample.error.code)
+      if (kind !== "gif") {
+        await clickPause(sample)
+      }
       await click("Back to source")
       await click("Export " + format)
       mediaCount++

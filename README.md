@@ -99,7 +99,7 @@ pnpm test:native
 
 Playwright serves dist on port 4173, rejects external requests, switches Chromium offline, clicks the button, and saves PNGs in test-results. Open the report with `pnpm exec playwright show-report`. Run browser checks before native tests because Playwright clears test-results.
 
-The native check uses a debug build with embedded assets and a temporary PNG in place of the OS picker. It drives the webview through all four image exports, size measurement, SHA-256, file inspection, media timeline seeks, preview generation and three media exports, checks the results and exits. The Node runner verifies completion within 90 seconds. It assumes Cargo's default target directory and host architecture. Production packages omit the smoke driver. The separate performance build uses optimized code with instrumentation.
+The native check uses a debug build with embedded assets and a temporary PNG in place of the OS picker. It drives the webview through all four image exports, size measurement, SHA-256, file inspection, media timeline seeks, preview generation, advancing video and audio playback, pause, GIF rendering and three media exports, checks the results and exits. The Node runner verifies completion within 90 seconds. It assumes Cargo's default target directory and host architecture. Production packages omit the smoke driver. The separate performance build uses optimized code with instrumentation.
 
 To reproduce the desktop screenshots on Linux with ImageMagick installed, run `bash scripts/cloud-display.sh python3 scripts/capture.py src-tauri/target/debug/media-toolbox` after building the debug smoke binary. The driver uses the local illustration in tests/fixtures and saves PNGs to test-results/native-images.
 

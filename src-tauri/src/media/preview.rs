@@ -132,6 +132,7 @@ pub fn clip(
         edit.fade_out = edit.fade_out.min(slice);
         edit.target_mb *= slice / duration;
         let temp = Builder::new()
+            .prefix("preview-")
             .suffix(&format!(".{}", edit.extension()?))
             .tempfile_in(dir)?;
         summary = edit.export(path, temp.path(), ctx)?;
@@ -165,6 +166,7 @@ fn proxy(
 ) -> Result<(NamedTempFile, String)> {
     let visual = m.width != 0;
     let temp = Builder::new()
+        .prefix("preview-")
         .suffix(if visual { ".webm" } else { ".wav" })
         .tempfile_in(dir)?;
     let mut cmd = command(false);

@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
+
 import psutil
 
 MIB = 1024**2
@@ -98,6 +99,7 @@ def run(binary, kind):
                                 "--query-gpu=utilization.gpu",
                                 "--format=csv,noheader,nounits",
                             ],
+                            check=False,
                             capture_output=True,
                             text=True,
                             timeout=5,
