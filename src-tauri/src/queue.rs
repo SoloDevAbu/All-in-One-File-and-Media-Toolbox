@@ -132,13 +132,18 @@ impl Queue {
             };
             let last = std::cell::Cell::new(None::<Instant>);
             job.status = "Running";
+            let highest = std::cell::Cell::new(0);
             let progress = |percent| {
+                if percent <= highest.get() {
+                    return;
+                }
                 if last
                     .get()
                     .is_some_and(|stamp| stamp.elapsed() < Duration::from_millis(80))
                 {
                     return;
                 }
+                highest.set(percent);
                 last.set(Some(Instant::now()));
                 (self.notify)(&Job {
                     progress: percent,

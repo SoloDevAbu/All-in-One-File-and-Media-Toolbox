@@ -78,7 +78,29 @@ fn bounded(mut reader: impl Read, limit: usize) -> std::io::Result<Vec<u8>> {
     std::io::copy(&mut reader, &mut std::io::sink())?;
     Ok(bytes)
 }
-pub fn run(mut cmd: Command, ctx: &JobContext, duration: f64, limit: u64) -> Result<Vec<u8>> {
+pub fn check_space(available: u64, requested: u64) -> Result<()> {
+    ensure!(
+        available > requested.saturating_add(8 * 1024 * 1024),
+        "Insufficient disk space for this export"
+    );
+    Ok(())
+}
+#[test]
+fn reserves_disk_headroom() {
+    assert!(check_space(8 * 1024 * 1024, 0).is_err());
+    assert!(check_space(10 * 1024 * 1024, 3 * 1024 * 1024).is_err());
+    assert!(check_space(10 * 1024 * 1024, 1024).is_ok());
+}
+pub fn run(cmd: Command, ctx: &JobContext, duration: f64, limit: u64) -> Result<Vec<u8>> {
+    run_guarded(cmd, ctx, duration, limit, None)
+}
+pub fn run_guarded(
+    mut cmd: Command,
+    ctx: &JobContext,
+    duration: f64,
+    limit: u64,
+    destination: Option<&Path>,
+) -> Result<Vec<u8>> {
     ctx.step(2)?;
     let mut child = cmd
         .stdin(Stdio::null())
@@ -107,7 +129,23 @@ pub fn run(mut cmd: Command, ctx: &JobContext, duration: f64, limit: u64) -> Res
     });
     let started = Instant::now();
     let mut progress = 2;
+    let mut checked = Instant::now();
     let status = loop {
+        if let Some(dir) = destination {
+            if checked.elapsed() >= Duration::from_millis(500) {
+                if let Err(e) = fs2::available_space(dir)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|n| check_space(n, 0))
+                {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = out.join();
+                    let _ = err.join();
+                    return Err(e);
+                }
+                checked = Instant::now();
+            }
+        }
         if ctx.cancel.load(Ordering::Acquire) || started.elapsed().as_secs() > limit {
             let _ = child.kill();
             let _ = child.wait();

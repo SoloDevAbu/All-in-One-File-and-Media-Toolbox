@@ -1,5 +1,5 @@
 use super::{
-    runner::{command, input, run},
+    runner::{command, input, run_guarded},
     Media, Metadata,
 };
 use crate::processing::JobContext;
@@ -333,7 +333,7 @@ impl Media {
             self.mux(),
         ])
         .arg(output);
-        run(cmd, ctx, plan.duration, 86400)?;
+        run_guarded(cmd, ctx, plan.duration, 86400, output.parent())?;
         Ok(label.join(" + "))
     }
 }

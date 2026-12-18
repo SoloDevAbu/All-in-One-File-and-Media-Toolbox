@@ -341,6 +341,30 @@ impl Media {
                 "Choose a PNG, JPEG, BMP or WebP watermark"
             );
         }
+        if self.copy() {
+            let v = m.video.as_str();
+            let a = m.audio.get(self.track).map(String::as_str).unwrap_or("");
+            let (video, audio) = match self.format.as_str() {
+                "mkv" => (true, true),
+                "webm" => (
+                    matches!(v, "vp8" | "vp9" | "av1"),
+                    matches!(a, "opus" | "vorbis"),
+                ),
+                "avi" => (
+                    matches!(v, "mpeg4" | "mjpeg"),
+                    matches!(a, "mp3" | "pcm_s16le"),
+                ),
+                "mpeg" => (matches!(v, "mpeg1video" | "mpeg2video"), a == "mp2"),
+                _ => (
+                    matches!(v, "h264" | "hevc" | "mpeg4" | "av1"),
+                    matches!(a, "aac" | "mp3" | "alac"),
+                ),
+            };
+            ensure!(
+                video && (!sound || self.audio != "copy" || audio),
+                "Streams are incompatible with this container. Select an encoder."
+            );
+        }
         let target = (self.target_mb * 1_000_000.) as u64;
         let audio = if sound { self.audio_rate } else { 0 };
         let mut rate = if target > 0 {
@@ -364,10 +388,7 @@ impl Media {
                 .clamp(128., 150000.) as u32
         };
         let budget = fs2::available_space(output.parent().unwrap())?;
-        ensure!(
-            budget > 8 * 1024 * 1024 + target,
-            "Insufficient disk space for this export"
-        );
+        runner::check_space(budget, target)?;
         let mut hw = matches!(self.video.as_str(), "auto" | "h264" | "hevc")
             && self.movie()
             && (cfg!(target_os = "macos") || cfg!(windows));
@@ -432,7 +453,7 @@ impl Processor for Media {
     fn extension(&self) -> Option<&'static str> {
         Media::extension(self).ok()
     }
-    fn stage(
+    fn run(
         &self,
         source: &Path,
         ctx: &JobContext,
@@ -444,9 +465,6 @@ impl Processor for Media {
                 .path(),
             ctx,
         )
-    }
-    fn run(&self, _: &Path, _: &JobContext, _: Option<&mut std::fs::File>) -> Result<String> {
-        bail!("Media export requires a seekable staging path")
     }
 }
 

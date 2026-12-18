@@ -91,8 +91,80 @@
       await wait(
         () =>
           document.querySelector(".jobsList") &&
-          document.querySelector(".imageTotals")?.textContent.includes(images + " completed") &&
+          document
+            .querySelector(".imageTotals")
+            ?.textContent.includes(images + " completed") &&
           !document.querySelector("aside b,[data-failed=true]"),
+      )
+    }
+    let mediaCount = 0
+    for (const [title, kind, format] of [
+      ["Video Compressor", "video", "MP4"],
+      ["Audio Converter", "audio", "MP3"],
+      ["GIF Compressor", "gif", "GIF"],
+    ]) {
+      await click("Dashboard")
+      await click("Clear all")
+      await wait(() => document.body.innerText.includes("Browse files"))
+      await invoke("media_fixture", { kind })
+      await wait(() =>
+        document.body.innerText.includes(
+          kind === "video"
+            ? "Golden hour.mp4"
+            : kind === "audio"
+              ? "Evening theme.wav"
+              : "Golden hour.gif",
+        ),
+      )
+      await click(title)
+      await wait(() => document.querySelector(".timeline"))
+      await wait(() =>
+        kind === "audio"
+          ? document.querySelector(".soundPlot rect")
+          : document.querySelector(".screen img")?.naturalWidth > 0,
+      )
+      const seek = document.querySelector('[aria-label="Seek timeline"]')
+      const seekStart = performance.now()
+      const change = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      ).set
+      let maxGap = 0
+      for (let n = 0; n < 12; n++) {
+        const before = performance.now()
+        change.call(seek, String(n / 24))
+        seek.dispatchEvent(new Event("input", { bubbles: true }))
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        maxGap = Math.max(maxGap, performance.now() - before)
+      }
+      change.call(seek, "0.5")
+      seek.dispatchEvent(new Event("input", { bubbles: true }))
+      await wait(() =>
+        document
+          .querySelector(".transport strong")
+          ?.textContent.includes("00.50"),
+      )
+      await invoke("measure", {
+        sample: {
+          timeline: kind,
+          seek_ms: performance.now() - seekStart,
+          max_gap_ms: maxGap,
+        },
+      })
+      if (window.captureTools) {
+        await new Promise((resolve) => setTimeout(resolve, 1600))
+        await invoke("measure", { sample: { capture: kind } })
+        await new Promise((resolve) => setTimeout(resolve, 950))
+      }
+      await click("Preview export")
+      await wait(() => document.querySelector(".sampleDetail"))
+      await click("Back to source")
+      await click("Export " + format)
+      mediaCount++
+      await wait(() =>
+        document
+          .querySelector(".mediaTotals")
+          ?.textContent.includes(mediaCount + " completed"),
       )
     }
     passed = true

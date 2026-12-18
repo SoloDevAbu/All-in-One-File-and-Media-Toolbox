@@ -61,7 +61,7 @@ const tabs = {
   Transform: Crop,
   Output: FolderOutput,
 }
-function Strip({
+export function Strip({
   files,
   selected,
   toggle,
@@ -69,7 +69,9 @@ function Strip({
   remove,
   focus,
   onFocus,
+  media = false,
 }: Pick<Props, "files" | "selected" | "toggle" | "pick" | "remove"> & {
+  media?: boolean
   focus: string
   onFocus: (path: string) => void
 }) {
@@ -140,7 +142,7 @@ function Strip({
                   onClick={() => onFocus(f.path)}
                 >
                   <div className="thumb">
-                    <Thumbnail file={f} />
+                    <Thumbnail file={f} media={media} />
                   </div>
                   <span>{f.name}</span>
                 </button>

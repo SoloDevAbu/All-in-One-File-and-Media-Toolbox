@@ -28,6 +28,8 @@ test("bundled dashboard and file selection work offline", async ({
   await expect(page.getByTitle("Video Tools")).toHaveCount(0)
   await page.getByTitle("Audio Tools").click()
   await page.getByTitle("Clear filter").click()
+  await expect(page.getByText("Audio Converter")).toBeVisible()
+  await page.getByTitle("PDF Tools").click()
   await expect(page.getByText("Coming soon")).toBeVisible()
   await page.getByLabel("Search all tools").fill("webp")
   await page.getByText("Image Converter").click()
@@ -149,4 +151,53 @@ test("image tools share file selection and non-destructive controls offline", as
       path: info.outputPath(name.split(" ").at(-1) + ".png"),
     })
   }
+})
+
+test("media settings and timeline work offline without pretending to export", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/")
+  await page.getByText("Browse files").waitFor()
+  await context.setOffline(true)
+  await page.getByLabel("Search all tools").fill("video compressor")
+  await page.getByText("Video Compressor", { exact: true }).first().click()
+  await page.getByLabel("Container").selectOption("webm")
+  await expect(page.getByLabel("Video encoder")).toHaveValue("vp9")
+  await expect(
+    page.getByLabel("Video encoder").locator('option[value="h264"]'),
+  ).toHaveCount(0)
+  await page.getByLabel("Quality preset").selectOption("Social Media")
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  await expect(page.getByLabel("Width (px)")).toHaveValue("1080")
+  await page.getByTitle("Audio Tools").click()
+  await page.getByText("Audio Trimmer", { exact: true }).first().click()
+  const buffer = Buffer.alloc(32044)
+  buffer.write("RIFF")
+  buffer.writeUInt32LE(buffer.length - 8, 4)
+  buffer.write("WAVEfmt ", 8)
+  buffer.writeUInt32LE(16, 16)
+  buffer.writeUInt16LE(1, 20)
+  buffer.writeUInt16LE(1, 22)
+  buffer.writeUInt32LE(8000, 24)
+  buffer.writeUInt32LE(16000, 28)
+  buffer.writeUInt16LE(2, 32)
+  buffer.writeUInt16LE(16, 34)
+  buffer.write("data", 36)
+  buffer.writeUInt32LE(32000, 40)
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({ name: "tone.wav", mimeType: "audio/wav", buffer })
+  await page.getByLabel("Seek timeline").click()
+  await page.getByText("In [I]", { exact: true }).click()
+  await expect(page.getByLabel("Start (s)")).not.toHaveValue("0")
+  await page.getByText("Full clip", { exact: true }).click()
+  await expect(page.getByLabel("Start (s)")).toHaveValue("0")
+  await expect(page.getByRole("button", { name: "Export MP3" })).toBeDisabled()
+  await page.getByTitle("GIF Tools").click()
+  await page.getByText("GIF Compressor", { exact: true }).first().click()
+  await expect(page.getByLabel("Palette colors")).toHaveValue("96")
+  await page.getByLabel("Dither gradients").uncheck()
+  await expect(page.getByLabel("Dither gradients")).not.toBeChecked()
 })

@@ -29,6 +29,7 @@ export type Info = {
 export type Selection = { files: Info[]; errors: string[] }
 export type Options = {
   operation:
+    | { tool: "media"; edit: import("./media/plan").Edit }
     | { tool: "image"; edit: import("./images/recipe").Recipe }
     | { tool: "info" }
     | { tool: "convert"; format: string }

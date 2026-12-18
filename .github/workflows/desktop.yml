@@ -50,7 +50,7 @@ jobs:
           pnpm test:e2e
       - name: Restore verified media runtime
         id: runtime
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: src-tauri/runtime
           key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/pack-media.py') }}
@@ -83,11 +83,16 @@ jobs:
             tail -15 reports/media.log | sed 's/^/::error::/'
             exit 1
           }
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v5
         if: steps.runtime.outputs.cache-hit != 'true'
         with:
           path: src-tauri/runtime
           key: ${{ steps.runtime.outputs.cache-primary-key }}
+      - name: Include redistribution notices and capture build inventory
+        run: |
+          cp docs/media-notices/* src-tauri/runtime/
+          cp src-tauri/runtime/BUILD.txt reports/media-build.txt
+          ls -l src-tauri/runtime >> reports/media-build.txt
       - name: Rust
         working-directory: src-tauri
         run: |
@@ -185,7 +190,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
           # Record the production executable size before relinking with instrumentation.
           wc -c < "$release/media-toolbox$suffix" > performance/production-bytes.txt
-          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target "$TARGET" --example workload --features custom-protocol
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target "$TARGET" --example workload --example media_workload --features custom-protocol
           pnpm tauri build --target "$TARGET" --no-bundle --features native-smoke
           extra=()
           if [[ "$FULL" == true ]]; then extra+=(--full); fi
@@ -194,6 +199,7 @@ jobs:
           if [[ "$FULL" == true ]]; then
             python bench/native.py "$release/media-toolbox$suffix" 10000 performance/large.json
           fi
+          python bench/media.py "$release/examples/media_workload$suffix" performance/media.json "${extra[@]}"
           python bench/check.py performance "$TARGET"
       - uses: actions/upload-artifact@v7
         if: always()

@@ -266,3 +266,38 @@ fn rejects_invalid_media_and_cleans_up() {
     assert!(process(&task(&p, Media::default()), &ctx).is_err());
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
+
+#[test]
+fn playback_target_and_hardware_fallback() {
+    use media_toolbox::media::preview;
+    let (_dir, p) = fixture();
+    let ctx = JobContext {
+        cancel: &AtomicBool::new(false),
+        progress: &|_| {},
+    };
+    assert!(preview::still(&p, 0.5, 128, &ctx)
+        .unwrap()
+        .starts_with("data:image/jpeg"));
+    let peaks = preview::wave(&p, 0., 1., 0, &ctx).unwrap();
+    assert!(peaks.len() <= 1600 && peaks.iter().any(|n| *n > 0));
+    let (clip, _) = preview::clip(
+        &p,
+        0.,
+        p.parent().unwrap(),
+        Some(recipe("webm", "vp8", "opus")),
+        0,
+        &ctx,
+    )
+    .unwrap();
+    assert_eq!(probe(clip.path(), &ctx).unwrap().video, "vp8");
+    let mut m = recipe("mp4", "h264", "aac");
+    m.target_mb = 0.5;
+    let out = render(&p, m);
+    let info = probe(&out, &ctx).unwrap();
+    assert!(out.metadata().unwrap().len() <= 500000);
+    assert!(matches!(info.video.as_str(), "h264" | "mpeg4"));
+    if cfg!(target_os = "linux") {
+        assert_eq!(info.video, "mpeg4");
+    }
+    assert!(process(&task(&p, recipe("webm", "copy", "copy")), &ctx).is_err());
+}

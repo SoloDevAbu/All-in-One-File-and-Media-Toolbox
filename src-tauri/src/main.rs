@@ -415,6 +415,97 @@ fn finish_smoke(app: tauri::AppHandle, passed: bool) {
     app.exit(if passed { 0 } else { 1 });
 }
 
+#[cfg(feature = "native-smoke")]
+#[tauri::command]
+async fn media_fixture(app: AppHandle, kind: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        use media_toolbox::media::{runner, Media};
+        let state = app.state::<Workspace>();
+        let root = state.fixture.path().canonicalize()?;
+        let ctx = JobContext {
+            cancel: &AtomicBool::new(false),
+            progress: &|_| {},
+        };
+        let source = root.join("Golden hour.mp4");
+        if !source.exists() {
+            let mut cmd = runner::command(false);
+            if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
+                cmd.args([
+                    "-loop",
+                    "1",
+                    "-framerate",
+                    "24",
+                    "-f",
+                    "image2",
+                    "-pattern_type",
+                    "none",
+                    "-i",
+                ])
+                .arg(root.join("sample.png"));
+            } else {
+                cmd.args(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24"]);
+            }
+            cmd.args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000",
+                "-af",
+                "volume=0.6+0.35*sin(6*t):eval=frame",
+                "-t",
+                "3",
+                "-c:v",
+                "mpeg4",
+                "-threads",
+                "2",
+                "-c:a",
+                "aac",
+            ]);
+            if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
+                cmd.args(["-vf", "scale=768:512,crop=720:404:24:48"]);
+            }
+            cmd.arg(&source);
+            runner::run(cmd, &ctx, 3., 30)?;
+        }
+        let path = match kind.as_str() {
+            "audio" => {
+                let p = root.join("Evening theme.wav");
+                Media {
+                    format: "wav".into(),
+                    audio: "pcm_s16le".into(),
+                    ..Default::default()
+                }
+                .export(&source, &p, &ctx)?;
+                p
+            }
+            "gif" => {
+                let p = root.join("Golden hour.gif");
+                Media {
+                    format: "gif".into(),
+                    audio: "none".into(),
+                    width: 360,
+                    fps: 12.,
+                    ..Default::default()
+                }
+                .export(&source, &p, &ctx)?;
+                p
+            }
+            _ => source,
+        };
+        state
+            .discovery
+            .lock()
+            .unwrap()
+            .files(vec![path])
+            .map_err(anyhow::Error::msg)?;
+        app.emit("selection", Option::<String>::None)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
+}
+
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-bundled-media"))
     {
@@ -526,6 +617,7 @@ fn main() {
             cancel,
             configure,
             measure,
+            media_fixture,
             finish_smoke
         ])
         .on_page_load(|window, payload| {

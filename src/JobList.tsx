@@ -20,6 +20,8 @@ import {
   jobLength,
   hasFailures,
   imageSummary,
+  mediaSummary,
+  remaining,
   isDraining,
 } from "./jobs"
 function Difference({ from, to }: { from: number; to: number }) {
@@ -32,20 +34,22 @@ function Difference({ from, to }: { from: number; to: number }) {
     </small>
   )
 }
-function Summary() {
-  const totals = imageSummary()
+function Summary({ media = false }: { media?: boolean }) {
+  const totals = media ? mediaSummary() : imageSummary()
   if (!totals.count) return null
   return (
-    <section className="panel imageTotals">
+    <section
+      className={media ? "panel mediaTotals imageTotals" : "panel imageTotals"}
+    >
       <div className="row">
-        <strong>Image processing</strong>
+        <strong>{media ? "Media" : "Image"} processing</strong>
         <small className="push">
           {totals.completed} completed · {totals.failed} failed ·{" "}
           {totals.cancelled} cancelled
         </small>
       </div>
       <progress
-        aria-label="Overall image progress"
+        aria-label={media ? "Overall media progress" : "Overall image progress"}
         max={totals.count * 100}
         value={isDraining() ? undefined : totals.progress}
       />
@@ -90,7 +94,7 @@ const Result = memo(function Result({ job }: { job: Job }) {
       ) : (
         <code>{job.output?.value}</code>
       )}
-      {job.options.operation.tool === "image" && (
+      {["image", "media"].includes(job.options.operation.tool) && (
         <Difference
           from={job.output?.input_bytes ?? 0}
           to={job.output?.output_bytes ?? 0}
@@ -145,7 +149,12 @@ export default function Jobs({
     )
   return (
     <>
-      {!history && <Summary />}
+      {!history && (
+        <>
+          <Summary />
+          <Summary media />
+        </>
+      )}
       <div className="row">
         <small>
           {history
@@ -188,9 +197,11 @@ export default function Jobs({
                     <div className="grow">
                       <strong>{fileName(job.source)}</strong>
                       <small>
-                        {op.tool === "image"
-                          ? "Image export · " + op.edit.format.toUpperCase()
-                          : tools.find((t) => t.id === op.tool)?.title}{" "}
+                        {op.tool === "media"
+                          ? "Media export · " + op.edit.format.toUpperCase()
+                          : op.tool === "image"
+                            ? "Image export · " + op.edit.format.toUpperCase()
+                            : tools.find((t) => t.id === op.tool)?.title}{" "}
                         {op.tool === "checksum"
                           ? op.algorithm
                           : op.tool === "convert"
@@ -199,7 +210,8 @@ export default function Jobs({
                       </small>
                     </div>
                     <span className={job.status}>
-                      {job.status} {active(job) && job.progress + "%"}
+                      {job.status}{" "}
+                      {active(job) && job.progress + "%" + remaining(job)}
                     </span>
                     {active(job) && (
                       <button title="Cancel" onClick={() => cancel(job.id)}>

@@ -1,0 +1,210 @@
+.mediaStudio .studioCard {
+  overflow: hidden;
+}
+.mediaStudio .sourceLine .grow {
+  min-width: 0;
+}
+.mediaStudio .grow strong,
+.mediaStudio .grow small,
+.join span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.screen {
+  height: clamp(225px, 34vh, 480px);
+  background: #131321;
+  color: #f5f5fc;
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  container-type: size;
+}
+.screen > img,
+.screen video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  position: absolute;
+}
+.monitorTag,
+.backSource,
+.loadSample {
+  position: absolute;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: #141422cc;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  top: 12px;
+  left: 12px;
+  pointer-events: none;
+}
+.backSource {
+  left: auto;
+  right: 12px;
+  pointer-events: auto;
+}
+.loadSample {
+  top: auto;
+  left: auto;
+  pointer-events: auto;
+}
+.sampleDetail {
+  display: block;
+  padding: 4px 14px;
+}
+.mediaCrop {
+  max-width: 100%;
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+}
+.mediaCrop img {
+  width: 100%;
+  height: 100%;
+}
+.mediaCrop .cropBox {
+  pointer-events: auto;
+}
+.transport {
+  padding: 10px 16px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.transport .play {
+  border-radius: 50%;
+  background: #6742e6;
+  color: white;
+  width: 34px;
+  height: 34px;
+}
+.transport input {
+  width: 16%;
+  accent-color: var(--accent);
+}
+.timeline {
+  padding: 0 16px 8px;
+}
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
+}
+.tracks {
+  display: grid;
+  position: relative;
+  overflow: hidden;
+  background: var(--wash);
+  border-radius: 8px;
+  min-height: 52px;
+}
+.contact {
+  display: flex;
+  background: #18192d;
+}
+.contact:empty {
+  display: none;
+}
+.contact img {
+  width: 16.666%;
+  object-fit: cover;
+  height: 38px;
+}
+.soundPlot {
+  width: 100% !important;
+  height: 36px !important;
+  fill: var(--accent);
+}
+.rangeShade {
+  position: absolute;
+  inset-block: 0;
+  border: 2px solid #9674ff;
+  border-radius: 5px;
+  box-shadow: 0 0 0 100vw #1414228c;
+}
+.playhead {
+  position: absolute;
+  inset-block: 0;
+  border-left: 3px solid #ff794e;
+}
+.tracks input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: crosshair;
+}
+.tracks:focus-within {
+  outline: 2px solid var(--accent);
+}
+.timeline > input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.markers {
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+.markers button {
+  font-size: 11px;
+}
+.markers button:not(.link) {
+  padding: 4px 8px;
+  background: var(--wash);
+  border-radius: 6px;
+  color: var(--accent);
+}
+.markers small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.audioScreen {
+  background: radial-gradient(ellipse at top, #493482, #1b1939);
+}
+.waveCover {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: 92%;
+}
+.waveCover .soundPlot {
+  height: clamp(62px, 12vh, 140px) !important;
+  fill: #b59aff;
+}
+.waveCover strong {
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.waveCover small {
+  color: #c6bbeb;
+}
+.mediaStudio .sample {
+  font-size: 12px;
+  margin: 0 auto 12px;
+}
+.join {
+  display: grid;
+  gap: 9px;
+  max-height: 300px;
+  overflow: auto;
+}
+.join span {
+  flex: 1;
+}
+.mediaStudio .inspectorBody {
+  scrollbar-width: thin;
+}
+.mediaStudio .inspectorBody input:not([type="checkbox"], [type="range"]) {
+  min-width: 0;
+}

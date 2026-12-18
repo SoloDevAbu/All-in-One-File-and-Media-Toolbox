@@ -1,4 +1,4 @@
-"""Capture the four native image workspaces in the Cloud Xvfb test session."""
+"""Capture the native image and media workspaces in the Cloud Xvfb test session."""
 
 import json
 import os
@@ -8,7 +8,7 @@ from pathlib import Path
 
 screens = Path("test-results/native-images")
 screens.mkdir(parents=True, exist_ok=True)
-expected = {"compress", "convert", "crop", "resize"}
+expected = {"compress", "convert", "crop", "resize", "video", "audio", "gif"}
 with subprocess.Popen(
     [sys.argv[1]],
     stdout=subprocess.PIPE,

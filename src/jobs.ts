@@ -24,7 +24,7 @@ const failed = new Set<number>()
 export const hasFailures = () => failed.size > 0
 const finished = new Set<number>()
 let order: number[] = []
-const summary = {
+const images = {
   count: 0,
   completed: 0,
   failed: 0,
@@ -33,9 +33,33 @@ const summary = {
   input: 0,
   output: 0,
 }
-export const imageSummary = () => summary
+const media = { ...images }
+export const imageSummary = () => images
+export const mediaSummary = () => media
+const started = new Map<number, number>()
+export function remaining(job: Job) {
+  const t = started.get(job.id)
+  if (!t || job.progress < 4 || job.progress >= 96) return ""
+  return (
+    " · ~" +
+    Math.max(
+      1,
+      Math.round(
+        (((Date.now() - t) / 1000) * (100 - job.progress)) / job.progress,
+      ),
+    ) +
+    "s left"
+  )
+}
 function tally(job: Job, delta: number) {
-  if (job.options.operation.tool !== "image") return
+  const op = job.options.operation.tool
+  if (op !== "media" && op !== "image") return
+  const summary = op === "image" ? images : media
+  if (delta === 1 && op === "media") {
+    if (job.status === "Running" && !started.has(job.id))
+      started.set(job.id, Date.now())
+    else if (!active(job)) started.delete(job.id)
+  }
   summary.count += delta
   summary.progress += delta * (active(job) ? job.progress : 100)
   if (job.status === "Failed") summary.failed += delta

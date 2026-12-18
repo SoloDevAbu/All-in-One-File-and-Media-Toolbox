@@ -102,15 +102,12 @@ impl JobContext<'_> {
 
 // Adapters write only to a staging file. The engine owns publication and cleanup.
 pub trait Processor: Sync {
-    fn run(&self, source: &Path, ctx: &JobContext, stage: Option<&mut File>) -> Result<String>;
-    fn stage(
+    fn run(
         &self,
         source: &Path,
         ctx: &JobContext,
-        file: Option<&mut NamedTempFile>,
-    ) -> Result<String> {
-        self.run(source, ctx, file.map(|f| f.as_file_mut()))
-    }
+        stage: Option<&mut NamedTempFile>,
+    ) -> Result<String>;
     fn extension(&self) -> Option<&'static str> {
         None
     }
@@ -129,7 +126,7 @@ pub fn registry(operation: Operation) -> Box<dyn Processor> {
     }
 }
 impl Processor for Information {
-    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut File>) -> Result<String> {
+    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut NamedTempFile>) -> Result<String> {
         ctx.step(25)?;
         Ok(serde_json::to_string_pretty(&inspect_selected(path)?)?)
     }
@@ -168,7 +165,7 @@ fn digest<D: Digest>(path: &Path, ctx: &JobContext) -> Result<String> {
     Ok(hex)
 }
 impl Processor for Checksum {
-    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut File>) -> Result<String> {
+    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut NamedTempFile>) -> Result<String> {
         match self.0 {
             Algorithm::Md5 => digest::<md5::Md5>(path, ctx),
             Algorithm::Sha1 => digest::<sha1::Sha1>(path, ctx),
@@ -185,7 +182,12 @@ impl Processor for Convert {
             Format::Webp => "webp",
         })
     }
-    fn run(&self, path: &Path, ctx: &JobContext, stage: Option<&mut File>) -> Result<String> {
+    fn run(
+        &self,
+        path: &Path,
+        ctx: &JobContext,
+        stage: Option<&mut NamedTempFile>,
+    ) -> Result<String> {
         ctx.step(10)?;
         let img = decode(path)?;
         ctx.step(55)?;
@@ -306,7 +308,7 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
         .map(|_| NamedTempFile::new_in(dir))
         .transpose()
         .context("Cannot create output in this folder")?;
-    let value = tool.stage(&task.source, ctx, stage.as_mut())?;
+    let value = tool.run(&task.source, ctx, stage.as_mut())?;
     ctx.step(96)?;
     let path = if let (Some(mut file), Some(ext)) = (stage, ext) {
         if tool.extension().is_none() {

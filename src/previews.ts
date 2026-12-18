@@ -28,7 +28,12 @@ async function serve() {
       pending.delete(file)
       try {
         const started = generation
-        const url = await invoke<string>("preview", { path: file.path })
+        const url = file.image
+          ? await invoke<string>("preview", { path: file.path })
+          : await invoke<string>("media_view", {
+              path: file.path,
+              request: { kind: "still", at: 0, size: 112 },
+            })
         if (started === generation) cacheImage(file, url)
         show(url)
       } catch {

@@ -42,11 +42,14 @@ import { Preferences, DropZone, FilesPanel } from "./Workspace"
 import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 
+const loadMedia = () => import("./media/Studio")
+const Studio = lazy(loadMedia)
 const loadJobs = () => import("./JobList")
 const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
+  void loadMedia()
   void loadJobs()
   void loadEditor()
   void loadControls()
@@ -270,7 +273,7 @@ export default function App() {
       ),
     )
 
-  const editing = !searching && tool?.category === 0
+  const editing = !searching && tool && tool.category !== 6
   const historyPage = page === "Processing History"
   return (
     <div
@@ -495,6 +498,27 @@ export default function App() {
                         suffix: settings.suffix,
                       },
                     )
+                  }
+                />
+              </Suspense>
+            ) : tool && tool.category !== 6 ? (
+              <Suspense fallback={null}>
+                <Studio
+                  id={tool.id}
+                  files={files}
+                  busy={discovering}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  {...destination}
+                  submit={(paths, edit) =>
+                    void submit(paths, {
+                      operation: { tool: "media", edit },
+                      directory,
+                      report: false,
+                      overwrite: false,
+                      suffix: settings.suffix,
+                    })
                   }
                 />
               </Suspense>
