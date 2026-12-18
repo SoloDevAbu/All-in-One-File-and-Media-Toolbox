@@ -116,6 +116,10 @@ if mac:
     for tool in ("ffmpeg", "ffprobe"):
         assert "@loader_path/" + library in output("otool", "-L", target / tool)
     assert (target / library).is_file()
+    assert not re.search(
+        r"/lib(?:av(?:device|filter|format|codec|util)|sw(?:resample|scale))\.",
+        output("otool", "-L", target / library),
+    ), "FFmpeg is still linked as separate libraries"
     assert not any(p.name.startswith("libvpx") for p in target.glob("*.dylib"))
     assert "h264_videotoolbox" in encoders and "hevc_videotoolbox" in encoders
 print(version)

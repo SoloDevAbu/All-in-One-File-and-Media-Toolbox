@@ -35,7 +35,7 @@ case "$(uname -s)" in
       opts+=("--extra-cflags=-I$toolbox_usr/include -I$toolbox_usr/include/opus" "--extra-ldflags=-L$toolbox_lib")
     fi ;;
 esac
-./configure --prefix="$build/install" --disable-autodetect --disable-static --enable-shared \
+./configure --prefix="$build/install" --disable-autodetect "${linkage[@]}" \
   --disable-network --disable-doc --disable-debug --disable-ffplay --disable-everything \
   --enable-small --enable-zlib --enable-libmp3lame --enable-libopus --enable-libvpx --enable-libdav1d \
   --enable-protocol=file,pipe --enable-indev=lavfi \

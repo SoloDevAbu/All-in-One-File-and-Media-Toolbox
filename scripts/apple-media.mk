@@ -1,5 +1,8 @@
 # Load after the pinned FFmpeg Makefile. Use its actual tool objects and flags.
 # The archives are inputs to ONE replaceable dylib. Neither CLI links them.
+ifneq ($(filter-out %.a,$(FF_DEP_LIBS)),)
+$(error Apple runtime must link static FFmpeg archives, got $(FF_DEP_LIBS))
+endif
 tool_objects := $(sort $(OBJS-ffmpeg) $(OBJS-ffprobe))
 media_lib := $(LIBDIR)/libtoolbox-media.dylib
 platform_libs := $(filter-out -lavdevice -lavfilter -lavformat -lavcodec -lswresample -lswscale -lavutil,$(FF_EXTRALIBS))
