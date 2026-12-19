@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: src-tauri/runtime
-          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
+          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/build-avif.sh','scripts/avif.c','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
       - name: Set up the UCRT media toolchain
         if: runner.os == 'Windows' && steps.runtime.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2
@@ -182,7 +182,6 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-          PERF_STABLE: ${{ vars.PERF_STABLE }}
         run: |
           set -eo pipefail
           mkdir -p performance
@@ -208,7 +207,12 @@ jobs:
             tail -8 performance/pdf.log | sed 's/^/::error::/'
             exit 1
           }
-          python bench/check.py performance "$TARGET"
+      # Keep the PERF notice separate from individual workload annotations.
+      - name: Enforce existing performance and size budgets
+        env:
+          TARGET: ${{ matrix.target }}
+          PERF_STABLE: ${{ vars.PERF_STABLE }}
+        run: python bench/check.py performance "$TARGET"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -35,7 +35,7 @@ BT /Body 16 Tf 48 144 Td (A few simple shapes suggest a mountain range. Each lay
     d.save(path)?;
     Ok(())
 }
-use image::{codecs::jpeg::JpegEncoder, RgbImage};
+use image::RgbImage;
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
 use sha2::{Digest, Sha256};
@@ -67,7 +67,7 @@ fn protect(d: &mut Document, password: &str) -> Result<()> {
 }
 fn jpeg(img: &RgbImage, q: u8) -> Result<Vec<u8>> {
     let mut bytes = vec![];
-    JpegEncoder::new_with_quality(&mut bytes, q).encode_image(img)?;
+    toolbox_jpeg::rgb(&mut bytes, img, q)?;
     Ok(bytes)
 }
 fn rgb_stream(img: &RgbImage, quality: Option<u8>) -> Result<Stream> {
@@ -345,15 +345,10 @@ fn optimize_image(s: &mut Stream, e: &Edit) -> Result<bool> {
     crate::imaging::bounds(w, h)?;
     let mut rgb = match s.dict.get(b"Filter").and_then(Object::as_name).ok() {
         Some(b"DCTDecode") => {
-            let reader = image::ImageReader::with_format(
-                std::io::Cursor::new(&s.content),
-                image::ImageFormat::Jpeg,
-            );
-            ensure!(
-                reader.into_dimensions()? == (w, h),
-                "Invalid JPEG dimensions"
-            );
-            image::load_from_memory_with_format(&s.content, image::ImageFormat::Jpeg)?.into_rgb8()
+            use image::{codecs::jpeg::JpegDecoder, ImageDecoder};
+            let decoder = JpegDecoder::new(std::io::Cursor::new(s.content.as_slice()))?;
+            ensure!(decoder.dimensions() == (w, h), "Invalid JPEG dimensions");
+            image::DynamicImage::from_decoder(decoder)?.into_rgb8()
         }
         Some(b"FlateDecode") | None
             if !s.dict.has(b"Filter") || s.dict.get(b"Filter")?.as_name().is_ok() =>
@@ -365,9 +360,14 @@ fn optimize_image(s: &mut Stream, e: &Edit) -> Result<bool> {
     };
     let edge = e.downsample as u32;
     if edge > 0 && w.max(h) > edge {
-        rgb = image::DynamicImage::ImageRgb8(rgb)
-            .resize(edge, edge, image::imageops::FilterType::Triangle)
-            .into_rgb8();
+        let longest = w.max(h);
+        let scale = |n: u32| ((n * edge + longest / 2) / longest).max(1);
+        rgb = image::imageops::resize(
+            &rgb,
+            scale(w),
+            scale(h),
+            image::imageops::FilterType::Triangle,
+        );
     }
     let new = rgb_stream(&rgb, Some(e.quality))?;
     if new.content.len() >= s.content.len() {

@@ -41,6 +41,10 @@ Follow [the performance rules](PERFORMANCE.md) and extend the workload driver an
 
 OCR, document and inference engines remain out of scope.
 
+### Codec sharing in Phase 4.1
+
+PDF image output, previews and recompression share the existing borrowed JPEG kernels. Embedded JPEG validation uses the typed decoder and compares its dimensions before allocating the RGB frame. Downsampling specializes the RGB path. AVIF and video decode share a single dav1d library. heifer still checks the container, reads dimensions and preserves EXIF and ICC. The libavif adapter accepts memory buffers, verifies the exact destination capacity before writing, and returns the crop-adjusted layout and transform flags. The Rust loader resolves the packaged library only on AVIF decode. The decoder retains the one-thread limit, the 320 MiB three-buffer estimate and the preview pixel limit.
+
 ## PDF processing (4.1)
 
 The lazy React studio in src/pdf serves 15 catalog entries. The file strip provides authorized inputs, the source viewer virtualizes 128 px rows with two neighbors, and the inspector edits an immutable recipe. References use a zero-based file index and one-based page number. Zero is a new blank sheet. Twenty undo entries share page objects. Source changes start a new history. The original page pixels stay outside React.

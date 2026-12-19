@@ -566,6 +566,21 @@ pub fn self_check() -> Result<()> {
         cancel: &std::sync::atomic::AtomicBool::new(false),
         progress: &|_| {},
     };
+    // Exercise the installed AVIF bridge with exact pixels and partial alpha.
+    let original = image::RgbaImage::from_pixel(16, 16, image::Rgba([32, 161, 220, 90]));
+    let png = folder.join("input.png");
+    original.save(&png)?;
+    let avif = folder.join("output.avif");
+    let recipe = crate::imaging::Recipe {
+        format: crate::imaging::Codec::Avif,
+        lossless: true,
+        ..Default::default()
+    };
+    std::fs::write(&avif, recipe.render(&png, &ctx)?.0)?;
+    ensure!(
+        crate::files::decode(&avif)?.into_rgba8() == original,
+        "Bundled AVIF round trip failed"
+    );
     let mut cmd = runner::command(false);
     cmd.args([
         "-f",

@@ -11,7 +11,7 @@ The review used the resolved Cargo and pnpm manifests. The following licenses pe
 | fast_image_resize 6.2, resvg and usvg 0.51 | MIT or Apache-2.0 |
 | tiny-skia and tiny-skia-path 0.12 | BSD-3-Clause |
 | libwebp-sys 0.14.5 and its bundled libwebp | MIT bindings, BSD-3-Clause codec with separate PATENTS grant |
-| gamut-avif 2, gamut-core 3, gamut-av1 0.5 and heifer 1.7 (AVIF only) | MIT or Apache-2.0 |
+| gamut-avif 2, gamut-core 3, gamut-av1 0.5 and heifer 1.7 (AVIF container metadata only) | MIT or Apache-2.0 |
 | tiff 0.11 | MIT |
 | walkdir 2 | Unlicense or MIT |
 | png 0.18 (also a direct test fixture dependency) | MIT or Apache-2.0 |
@@ -35,11 +35,13 @@ Repeat the inventory after dependency updates with `pnpm licenses list --prod --
 
 ## Image distribution decisions
 
-The existing image-rs codecs cover most formats. fast_image_resize adds SIMD dispatch for RGBA without an extra worker pool. The libwebp C encoder supplies lossy WebP through a small FFI wrapper. resvg is built without default text, font and raster image loaders. The AVIF pair uses Rust codecs with explicit thread limits, avoiding extra system libraries and assembler prerequisites. HEVC features are off. Patent rights for HEVC and platform codec availability need review before enabling HEIC.
+The existing image-rs codecs cover most formats. fast_image_resize adds SIMD dispatch for RGBA without an extra worker pool. The libwebp C encoder supplies lossy WebP through a small FFI wrapper. resvg is built without default text, font and raster image loaders. AVIF encoding uses gamut-avif. To accommodate the PDF engine without bundling two AV1 decoders, the still-image decoder shares dav1d with FFmpeg. Header, animation, primary item and metadata checks remain in heifer. The Rust loader uses libloading 0.8.9 (ISC) to open the local adapter. HEVC features are off. Patent rights for HEVC and platform codec availability need review before enabling HEIC.
 
 This build avoids shipping a separate libvips installation and its LGPL distribution requirements. Additional JPEG, PNG and AV1 encoders (mozjpeg, oxipng and ravif) would duplicate functionality and add build or runtime costs. These are dependency and packaging tradeoffs. The benchmarks measure the selected pipeline, without a head-to-head comparison of all alternatives.
 
 Before redistribution, include the applicable MIT copyright and permission notices, BSD conditions and disclaimers, and any required Apache license, modification and NOTICE material. For libwebp preserve the vendor COPYING and PATENTS files and check third-party notices in the locked source. The codec license and patent grants have separate terms. Review regional codec patent requirements and generate a complete platform-specific notice bundle before public release.
+
+scripts/build-avif.sh verifies [libavif 1.4.2](https://github.com/AOMediaCodec/libavif/tree/v1.4.2) by SHA-256 and builds the read path with the dav1d backend. It uses the bundled libyuv scaling sources, without a second copy of the AV1 codec. Retain libavif-license.txt (BSD-2-Clause and third-party notices, including libyuv terms) and the dav1d notices. The adapter exposes only an RGBA decode function. The installed-app check verifies alpha and color without a system codec search.
 
 ## Offline media distribution
 

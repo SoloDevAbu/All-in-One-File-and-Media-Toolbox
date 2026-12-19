@@ -145,18 +145,12 @@ pub fn read_image(path: &Path, metadata: bool) -> Result<Source> {
             heifer::HeifFile::parse(&bytes)?.top_level_image_ids().len() == 1,
             "Multi-image AVIF is unsupported"
         );
-        let opts = heifer::Options::new()
-            .with_max_threads(1)
-            .with_max_pixels(36_000_000)
-            .with_max_memory_bytes(320 * 1024 * 1024);
-        let image = heifer::decode_rgba8(&bytes, &opts)?;
+        let pixels = super::avif::decode(&bytes, info.width, info.height, 36_000_000)?;
         let data = if metadata {
             heifer::read_metadata(&bytes)?
         } else {
             Default::default()
         };
-        let pixels = RgbaImage::from_raw(image.width, image.height, image.data)
-            .context("Invalid AVIF data")?;
         return Ok(Source {
             pixels: DynamicImage::ImageRgba8(pixels),
             exif: data.exif,

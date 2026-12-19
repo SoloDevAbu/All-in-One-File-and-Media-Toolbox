@@ -211,14 +211,7 @@ pub fn preview_encoded(img: &RgbaImage, edit: &Recipe) -> Result<Vec<u8>> {
             img
         };
         let data = encode(img, edit, &Source::default(), edit.quality)?;
-        let frame = heifer::decode_rgba8(
-            &data,
-            &heifer::Options::new()
-                .with_max_threads(1)
-                .with_max_pixels(2_000_000),
-        )?;
-        let pixels = RgbaImage::from_raw(frame.width, frame.height, frame.data)
-            .ok_or_else(|| anyhow::anyhow!("Invalid AVIF preview"))?;
+        let pixels = super::avif::decode(&data, img.width(), img.height(), 2_000_000)?;
         return png(&pixels);
     }
     encode(img, edit, &Source::default(), edit.quality)

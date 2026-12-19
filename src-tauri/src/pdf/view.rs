@@ -1,5 +1,5 @@
 use super::*;
-use image::{codecs::jpeg::JpegEncoder, DynamicImage};
+use image::DynamicImage;
 use std::collections::BTreeMap;
 #[derive(Serialize)]
 pub struct Info {
@@ -92,7 +92,7 @@ pub fn render(path: &Path, password: &str, number: i32, edge: i32) -> Result<Vec
         (p.height().value * ratio).round() as i32,
     )?;
     let mut buf = Vec::new();
-    JpegEncoder::new_with_quality(&mut buf, 86).encode_image(&img.to_rgb8())?;
+    toolbox_jpeg::rgb(&mut buf, &img.to_rgb8(), 86)?;
     Ok(buf)
 }
 

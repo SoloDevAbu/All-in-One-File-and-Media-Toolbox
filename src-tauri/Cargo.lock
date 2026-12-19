@@ -1483,15 +1483,8 @@ version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a8b4cc0c388be20e47cb7e518ba9c11ab556636581c997c95f623d212117a4b"
 dependencies = [
- "heifer-av1-dec",
  "heifer-isobmff",
 ]
-
-[[package]]
-name = "heifer-av1-dec"
-version = "1.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "612ff7c2b96c32ebc2df44b49bb863724b93d41517fd78bf403a9d3941dfb134"
 
 [[package]]
 name = "heifer-isobmff"
@@ -2125,6 +2118,7 @@ dependencies = [
  "heifer",
  "image",
  "imagesize",
+ "libloading 0.8.9",
  "libwebp-sys",
  "lopdf",
  "md-5",

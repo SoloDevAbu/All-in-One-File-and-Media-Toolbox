@@ -52,3 +52,4 @@ cp COPYING.LGPLv2.1 "$out/FFmpeg-LGPL.txt"
 cp ffbuild/config.sh "$build/configuration.txt" 2>/dev/null || cp config.h "$build/configuration.txt"
 cd "$root"
 python3 scripts/pack-media.py "$build/install" "$out"
+bash scripts/build-avif.sh

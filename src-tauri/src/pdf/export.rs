@@ -1,6 +1,6 @@
 use super::*;
 use crate::processing::{Output, Task};
-use image::{codecs::jpeg::JpegEncoder, DynamicImage};
+use image::DynamicImage;
 use std::{
     fs::{self, File},
     io::Write,
@@ -245,8 +245,7 @@ impl Batch {
         self.add(&edit.format, |path| {
             let mut file = File::create(path)?;
             match edit.format.as_str() {
-                "jpg" => JpegEncoder::new_with_quality(file, edit.quality)
-                    .encode_image(&img.to_rgb8())?,
+                "jpg" => toolbox_jpeg::rgb(&mut file, &img.to_rgb8(), edit.quality)?,
                 "webp" => file.write_all(&crate::imaging::webp(&img.to_rgba8(), edit.quality)?)?,
                 _ => file.write_all(&crate::imaging::png(&img.to_rgba8())?)?,
             }
