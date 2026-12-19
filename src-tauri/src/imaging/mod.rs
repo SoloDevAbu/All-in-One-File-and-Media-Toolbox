@@ -1,6 +1,7 @@
 //! A single normalized frame travels through all edits and target-size trials.
 mod decode;
 mod encode;
+pub(crate) use encode::{png, webp};
 mod geometry;
 use crate::processing::{JobContext, Processor};
 use anyhow::{ensure, Context, Result};

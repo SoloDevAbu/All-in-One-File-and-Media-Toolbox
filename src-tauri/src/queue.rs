@@ -24,6 +24,16 @@ pub struct Job {
     pub output: Option<Output>,
     pub error: Option<String>,
 }
+impl Job {
+    fn for_retry(&mut self, task: &Task) {
+        if let Operation::Pdf { edit } = &task.options.operation {
+            let mut edit = edit.clone();
+            edit.password = Default::default();
+            edit.new_password = Default::default();
+            self.options.operation = Operation::Pdf { edit };
+        }
+    }
+}
 struct Pending {
     job: Job,
     task: Task,
@@ -78,17 +88,29 @@ impl Queue {
         if tasks.iter().any(|t| {
             matches!(
                 t.options.operation,
-                Operation::Convert { .. } | Operation::Image { .. } | Operation::Media { .. }
+                Operation::Pdf { .. }
+                    | Operation::Convert { .. }
+                    | Operation::Image { .. }
+                    | Operation::Media { .. }
             )
         }) {
             state.refresh_budget();
         }
         for task in tasks {
             state.next += 1;
+            // Only unsuccessful terminal updates need the plan for retry. Keep credentials
+            // inside Task even while a client is slow to drain updates.
+            let mut options = task.options.clone();
+            if let Operation::Pdf { edit } = &mut options.operation {
+                **edit = crate::pdf::Edit {
+                    mode: edit.mode.clone(),
+                    ..Default::default()
+                };
+            }
             let job = Job {
                 id: state.next,
                 source: task.source.clone(),
-                options: task.options.clone(),
+                options,
                 status: "Queued",
                 progress: 0,
                 output: None,
@@ -106,6 +128,7 @@ impl Queue {
         if let Some(index) = state.waiting.iter().position(|p| p.job.id == id) {
             let mut pending = state.waiting.remove(index).unwrap();
             pending.job.status = "Cancelled";
+            pending.job.for_retry(&pending.task);
             (self.notify)(&pending.job);
         } else if let Some((flag, _)) = state.running.get(&id) {
             flag.store(true, Ordering::Release);
@@ -172,6 +195,9 @@ impl Queue {
                     job.error = Some(format!("{error:#}"));
                 }
             }
+            if job.status != "Completed" {
+                job.for_retry(&task)
+            }
             (self.notify)(&job);
             let mut state = self.state.lock().unwrap();
             state.running.remove(&job.id);
@@ -201,7 +227,10 @@ impl State {
         }
         let image = matches!(
             self.waiting.front()?.task.options.operation,
-            Operation::Convert { .. } | Operation::Image { .. } | Operation::Media { .. }
+            Operation::Pdf { .. }
+                | Operation::Convert { .. }
+                | Operation::Image { .. }
+                | Operation::Media { .. }
         );
         if image {
             self.refresh_budget();
@@ -210,6 +239,12 @@ impl State {
             }
         }
         let front = self.waiting.front()?;
+        if matches!(front.task.options.operation, Operation::Pdf { .. }) {
+            if !self.media.is_empty() {
+                return None;
+            }
+            self.media.insert(front.job.id, false);
+        }
         if let Operation::Media { edit } = &front.task.options.operation {
             // One hardware session. Limit concurrent software decoders by mode and memory.
             let parallel = self.limit >= 3

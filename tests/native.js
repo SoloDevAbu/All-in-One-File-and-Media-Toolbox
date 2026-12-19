@@ -191,6 +191,90 @@
           ?.textContent.includes(mediaCount + " completed"),
       )
     }
+    await click("Dashboard")
+    await click("Clear all")
+    await wait(() => document.body.innerText.includes("Browse files"))
+    await click("Organize PDF")
+    const openTime = performance.now()
+    await invoke("pdf_fixture")
+    await wait(() => document.querySelector(".pdfPaper img")?.naturalWidth > 0)
+    const opened = performance.now() - openTime
+    const rail = document.querySelector(".pdfThumbs")
+    await wait(() => rail.querySelector("img")?.naturalWidth > 0)
+    if (window.captureTools) {
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+      await invoke("measure", { sample: { capture: "pdf" } })
+      await new Promise((resolve) => setTimeout(resolve, 950))
+    }
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+    let gap = 0
+    for (let i = 0; i < 12; i++) {
+      const start = performance.now()
+      rail.scrollTop = (i % 6) * 720
+      await frame()
+      gap = Math.max(gap, performance.now() - start)
+    }
+    rail.scrollTop = 0
+    await frame()
+    const mounted = rail.querySelectorAll(".pdfTile").length
+    if (mounted > 20) throw Error("Too many mounted PDF pages")
+    const selection = performance.now()
+    await click("Odd")
+    await wait(() => document.body.innerText.includes("50 selected"))
+    const selected = performance.now() - selection
+    await click("Rotate")
+    await wait(() =>
+      document
+        .querySelector(".pdfPaper img")
+        ?.style.transform.includes("90deg"),
+    )
+    const moved = performance.now()
+    await click("Move down")
+    await wait(
+      () => document.querySelector('[aria-label="Go to page"]').value === "2",
+    )
+    await invoke("measure", {
+      sample: {
+        pdf: {
+          open_ms: opened,
+          scroll_gap_ms: gap,
+          select_ms: selected,
+          reorder_ms: performance.now() - moved,
+          mounted,
+        },
+      },
+    })
+    await click("Duplicate")
+    await wait(() => document.body.innerText.includes("101 pages"))
+    await click("Export PDF")
+    await wait(() =>
+      Array.from(document.querySelectorAll(".result p")).some((p) =>
+        p.innerText.endsWith(".pdf"),
+      ),
+    )
+    if (window.captureTools) {
+      for (const [title, capture] of [
+        ["Compress PDF", "pdf-compress"],
+        ["PDF to Images", "pdf-raster"],
+      ]) {
+        await click("Dashboard")
+        await click(title)
+        await wait(
+          () => document.querySelector(".pdfPaper img")?.naturalWidth > 0,
+        )
+        if (capture === "pdf-compress") {
+          await click("Estimate savings")
+          await wait(() =>
+            document
+              .querySelector(".pdfStudio [role=status]")
+              ?.innerText.includes("%"),
+          )
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1150))
+        await invoke("measure", { sample: { capture } })
+        await new Promise((resolve) => setTimeout(resolve, 950))
+      }
+    }
     passed = true
   } catch (error) {
     await invoke("measure", {

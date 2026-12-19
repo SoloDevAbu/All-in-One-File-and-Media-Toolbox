@@ -61,3 +61,16 @@ The FFmpeg configure flags for static archives describe an intermediate build st
 The runtime includes FFmpeg's LGPL text and the CI package copies the notices under docs/media-notices. The codec attribution files there are from Debian copyright inventories, including packaging notes and references to system license directories. The Rust notices come from the locked crates. Before commercial release, reconcile them with each actual Homebrew and MSYS2 package, including any compiler support libraries. Publish the complete corresponding source of the exact LGPL binaries, patches, configuration and build scripts alongside the binaries, and permit replacement, relinking and reverse engineering for debugging modifications. Preserve the source and notices beyond artifact expiry. Review [FFmpeg's legal checklist](https://ffmpeg.org/legal.html). Package manager versions can change on cache rebuilds.
 
 Open-source licenses alone do not settle patent obligations. Obtain distribution advice for the intended jurisdictions, especially for AVC, HEVC, MPEG-4 Visual, MPEG-2 and AAC. Use of a platform encoder does not establish a patent license for the product. No patent clearance, code signing or notarization is claimed for these engineering builds.
+
+## PDF runtime and redistribution
+
+| Component | Distribution and purpose |
+| --- | --- |
+| PDFium 159.0.8149.0 | BSD-style Chromium/PDFium terms plus component notices. Native page import, text, rendering, inspection and verification. |
+| pdfium-render 0.9.7 | MIT or Apache-2.0. Runtime binding, thread-safe calls, image 0.25 integration, PDFium 8125 API level. |
+| lopdf 0.48.0 | MIT. Native object editing, compression and password protection via RustCrypto. Default features disabled. |
+| getrandom 0.3.4, zeroize 1.9.2 | MIT or Apache-2.0. System randomness for encryption keys and preview tokens, clearing owned secret buffers. |
+
+scripts/pdf-runtime.py verifies the exact SHA-256 of each pypdfium2 5.15.2 wheel before extracting the native library, version data and supplied licenses. The build uses Windows AMD64, macOS 13 ARM64 or Linux x86-64. No Python package runs in the shipped app. Keep the PDFium build notices and their included third-party terms, including font, Unicode and image libraries, with the distribution. The wheels report empty feature flags and omit V8 and XFA. The build also copies docs/pdf-notices. Review the full locked transitive inventory per target, applicable font rights and encryption export obligations before commercial release. Recheck version, platform requirements, security fixes, ABI and notices together when updating pins.
+
+PDFium handles both page assembly and rendering. lopdf adds object-level transformations and encryption without another external program. QPDF would duplicate manipulation and require another packaged native dependency. pdf-extract would duplicate text extraction. Existing image encoders handle PNG, JPEG and WebP. This choice limits the number of runtimes but still adds a substantial native library to both installers.

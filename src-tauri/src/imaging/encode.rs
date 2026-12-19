@@ -31,7 +31,7 @@ impl std::io::Seek for Buffer {
     }
 }
 
-fn webp(img: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
+pub(crate) fn webp(img: &RgbaImage, quality: u8) -> Result<Vec<u8>> {
     let mut output = std::ptr::null_mut();
     let (w, h) = (img.width() as i32, img.height() as i32);
     // SAFETY: RgbaImage is tightly packed, dimensions are bounded by 16384,

@@ -30,6 +30,8 @@ test("bundled dashboard and file selection work offline", async ({
   await page.getByTitle("Clear filter").click()
   await expect(page.getByText("Audio Converter")).toBeVisible()
   await page.getByTitle("PDF Tools").click()
+  await expect(page.getByText("Merge PDFs")).toBeVisible()
+  await page.getByTitle("Document Tools").click()
   await expect(page.getByText("Coming soon")).toBeVisible()
   await page.getByLabel("Search all tools").fill("webp")
   await page.getByText("Image Converter").click()
@@ -200,4 +202,37 @@ test("media settings and timeline work offline without pretending to export", as
   await expect(page.getByLabel("Palette colors")).toHaveValue("96")
   await page.getByLabel("Dither gradients").uncheck()
   await expect(page.getByLabel("Dither gradients")).not.toBeChecked()
+})
+
+test("PDF workspaces and settings remain accessible offline", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/")
+  await page.getByTitle("PDF Tools").click()
+  await expect(page.locator(".cards .card")).toHaveCount(15)
+  await page.getByText("Compress PDF", { exact: true }).click()
+  const preset = page.getByLabel("Compression preset")
+  await expect(preset).toHaveValue("Maximum Quality")
+  await context.setOffline(true)
+  await preset.selectOption("Balanced")
+  await expect(page.getByLabel("Allow lossy JPEG compression")).toBeChecked()
+  await page.getByTitle("Undo", { exact: true }).click()
+  await expect(preset).toHaveValue("Maximum Quality")
+  await page.getByTitle("Redo", { exact: true }).click()
+  await expect(preset).toHaveValue("Balanced")
+  await page.getByTitle("Reset edits").click()
+  await expect(preset).toHaveValue("Maximum Quality")
+  await expect(page.getByRole("button", { name: "Export PDF" })).toBeDisabled()
+  await page.getByLabel("Search all tools").fill("Watermark PDF")
+  await page.getByText("Watermark PDF", { exact: true }).click()
+  await page.getByLabel("Text watermark").fill("Internal")
+  await page.getByLabel("Number pages").check()
+  await page.getByTitle("PDF Tools").click()
+  await page.getByText("Protect PDF", { exact: true }).click()
+  await page.getByLabel("New password").fill("local-example")
+  await page.getByTitle("PDF Tools").click()
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    "local-example",
+  )
 })

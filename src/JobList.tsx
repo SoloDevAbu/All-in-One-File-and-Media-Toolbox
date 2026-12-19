@@ -94,7 +94,7 @@ const Result = memo(function Result({ job }: { job: Job }) {
       ) : (
         <code>{job.output?.value}</code>
       )}
-      {["image", "media"].includes(job.options.operation.tool) && (
+      {["image", "media", "pdf"].includes(job.options.operation.tool) && (
         <Difference
           from={job.output?.input_bytes ?? 0}
           to={job.output?.output_bytes ?? 0}
@@ -121,6 +121,67 @@ const Result = memo(function Result({ job }: { job: Job }) {
     </div>
   )
 })
+function Retry({ job, retry }: { job: Job; retry: (job: Job) => void }) {
+  const op = job.options.operation
+  const [show, set] = useState(false)
+  if (
+    op.tool === "pdf" &&
+    (op.edit.mode === "protect" ||
+      op.edit.mode === "unlock" ||
+      op.edit.allowPlain ||
+      /password/i.test(job.error ?? ""))
+  ) {
+    return show ? (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          retry({
+            ...job,
+            options: {
+              ...job.options,
+              operation: {
+                ...op,
+                edit: {
+                  ...op.edit,
+                  password: String(data.get("current") ?? ""),
+                  newPassword: String(data.get("next") ?? ""),
+                },
+              },
+            },
+          })
+          set(false)
+        }}
+      >
+        <input
+          name="current"
+          placeholder="Current password"
+          type="password"
+          autoComplete="off"
+        />
+        {op.edit.mode === "protect" && (
+          <input
+            name="next"
+            placeholder="New password"
+            type="password"
+            autoComplete="new-password"
+            required
+          />
+        )}
+        <button className="link">Submit retry</button>
+      </form>
+    ) : (
+      <button className="link" onClick={() => set(true)}>
+        Retry with password
+      </button>
+    )
+  }
+  return (
+    <button className="link" onClick={() => retry(job)}>
+      <RotateCcw /> Retry
+    </button>
+  )
+}
 export default function Jobs({
   cancel,
   retry,
@@ -197,11 +258,13 @@ export default function Jobs({
                     <div className="grow">
                       <strong>{fileName(job.source)}</strong>
                       <small>
-                        {op.tool === "media"
-                          ? "Media export · " + op.edit.format.toUpperCase()
-                          : op.tool === "image"
-                            ? "Image export · " + op.edit.format.toUpperCase()
-                            : tools.find((t) => t.id === op.tool)?.title}{" "}
+                        {op.tool === "pdf"
+                          ? "PDF · " + op.edit.mode
+                          : op.tool === "media"
+                            ? "Media export · " + op.edit.format.toUpperCase()
+                            : op.tool === "image"
+                              ? "Image export · " + op.edit.format.toUpperCase()
+                              : tools.find((t) => t.id === op.tool)?.title}{" "}
                         {op.tool === "checksum"
                           ? op.algorithm
                           : op.tool === "convert"
@@ -220,10 +283,7 @@ export default function Jobs({
                     )}
                     {!history &&
                       ["Failed", "Cancelled"].includes(job.status) && (
-                        <button className="link" onClick={() => retry(job)}>
-                          <RotateCcw />
-                          Retry
-                        </button>
+                        <Retry job={job} retry={retry} />
                       )}
                   </div>
                   {active(job) && <progress value={job.progress} max={100} />}

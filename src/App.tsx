@@ -44,6 +44,8 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
+const loadPDF = () => import("./pdf/Studio")
+const PDFStudio = lazy(loadPDF)
 const loadMedia = () => import("./media/Studio")
 const Studio = lazy(loadMedia)
 const loadJobs = () => import("./JobList")
@@ -51,6 +53,7 @@ const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
+  void loadPDF()
   void loadMedia()
   void loadJobs()
   void loadEditor()
@@ -507,6 +510,28 @@ export default function App() {
                         suffix: settings.suffix,
                       },
                     )
+                  }
+                />
+              </Suspense>
+            ) : tool?.category === 3 ? (
+              <Suspense fallback={null}>
+                <PDFStudio
+                  key={tool.id}
+                  id={tool.id}
+                  files={files}
+                  busy={discovering}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  {...destination}
+                  submit={(paths, edit) =>
+                    void submit(paths, {
+                      operation: { tool: "pdf", edit },
+                      directory,
+                      report: false,
+                      overwrite: false,
+                      suffix: settings.suffix,
+                    })
                   }
                 />
               </Suspense>
