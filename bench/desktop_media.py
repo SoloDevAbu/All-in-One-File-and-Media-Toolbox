@@ -61,6 +61,7 @@ def measure(binary):
             "peak_cpu_pct": round(cpu, 2),
             "max_processes": workers,
             "timelines": timings,
+            "pdf": next(e["pdf"] for e in events if "pdf" in e),
         }
 
 

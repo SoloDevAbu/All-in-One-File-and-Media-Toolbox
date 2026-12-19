@@ -1,6 +1,6 @@
 # All-in-One-File-and-Media-Toolbox
 
-A local desktop toolbox for Windows x64 and Apple Silicon. Phase 3 includes file information, checksums, batch image editing and local video, audio and GIF tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
+A local desktop toolbox for Windows x64 and Apple Silicon. Phase 4.1 includes file information, checksums, batch image editing, local video, audio, GIF and PDF tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
 
 ## Use the desktop app
 
@@ -16,6 +16,19 @@ Drop files, browse for files or add a folder (up to 16,384 regular files, includ
 Each image workspace offers all four panels. Combine edits there before exporting. Changing tools starts a new recipe. Checkboxes select the files to export. Clicking a thumbnail chooses the preview. A crop uses the same source pixel coordinates across the batch, so smaller inputs may fail individually. Use Ctrl or Command with Z to undo, Shift+Z to redo and Enter to export. The queue summarizes the image jobs still in the list, including larger outputs. Clear completed jobs to start fresh.
 
 Under Output, use `{name}`, `{suffix}`, `{format}` and `{n}` for the source stem, settings suffix, output format and one-based padded sequence. For example, `{name}-{n}` produces `beach-0001.webp`. The extension is automatic. To keep nested folders, import with Folder, select a destination and enable Preserve subfolders.
+
+### PDF tools
+
+Open **PDF Tools** or search by operation. PDF previews and exports use the installed desktop engine. Select files in the strip. A batch uses the same settings for each selected PDF except when combining inputs. Originals are always preserved.
+
+- **[Organize PDF](docs/images/pdf.png)** and **Merge PDFs** append the selected documents in file order. Add a PDF, then drag thumbnail handles or use Move up and Move down. Shift selects a range. Ctrl or Command toggles individual pages. Rotate, duplicate, insert a blank page after the current page, reverse or delete before export. Removing source documents resets the plan. Arrow keys navigate, Delete removes selected pages and Ctrl or Command with Z undoes an edit. Use Shift+Z with the same modifier to redo. Find text searches source pages and Enter cycles matching pages. Zoom and drag to pan.
+- **Split PDF** writes individual pages or one file per comma-separated range. **Extract PDF Pages** keeps range order in one document. Use one-based inclusive ranges like `4,1-2`. Blank means all. Multi-file results go in a new numbered-output folder.
+- **[Compress PDF](docs/images/pdf-compress.png)** starts lossless. Balanced and Maximum Compression enable lossy JPEG and downsampling. Custom allows changing the settings. Estimate savings runs a full temporary trial for the displayed file. See actual byte counts in the queue. Optimized files can grow. Lossy mode only changes eligible unmasked 8-bit RGB JPEG or plain/Flate images when smaller.
+- **[PDF to Images](docs/images/pdf-raster.png)** renders pages at 36–600 DPI to PNG, JPEG or WebP. **Extract PDF Images** re-encodes supported direct page image objects at source resolution. Images nested in forms and separate transparency masks may be missed. **Images to PDF** accepts JPG, PNG and WebP in selection order with A4, US Letter or image-sized pages. **PDF to Text** exports selectable UTF-8 text in PDF reading order, which may differ from layout. The scan hint samples the first three pages. OCR is unavailable.
+- **Watermark PDF** adds ASCII lettering, a logo, numbers, headers and footers. Use an image for other lettering. **Crop PDF** changes visibility only. **PDF Information** exports JSON. **PDF Metadata** replaces document properties or removes them and XMP. Neither crop nor metadata removal is secure redaction.
+- **Protect PDF** uses AES-256 and a password of at least eight characters, up to 127 UTF-8 bytes. **Unlock PDF** requires the correct current password. Use the same current password per batch. Other edits to encrypted PDFs require confirmation of unprotected output. Preview shows the source with page order and rotation, with other effects applied on export. Signed documents require confirmation before modification. Signatures are detected, not authenticated. Page composition can drop bookmarks, interactive forms and document-level features. Check important outputs independently.
+
+Limits are 256 MiB per PDF, 128 inputs and 1 GiB of source PDFs per composition, 10,000 pages, 36 MP per rasterized page and 4 GiB per multi-output job. Structural rewrites need memory for the document graph. Corrupt or unsupported files may be rejected. See [architecture](ARCHITECTURE.md) for the local data boundary.
 
 ### Video, audio and animation
 
@@ -74,7 +87,7 @@ cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 pnpm exec playwright install chromium
 ```
 
-For native development and Rust media tests build the runtime once with `bash scripts/build-media.sh`. Cloud installation runs this automatically. On Apple Silicon install `brew install pkgconf cmake dav1d`. On Windows run the script from an MSYS2 UCRT64 shell with the packages listed in the Desktop workflow. Run Cargo and Tauri with the MSVC toolchain. On Linux install a C toolchain, nasm, pkg-config and development headers for zlib, libvpx, LAME, Opus and dav1d. Build-time downloads need network access. End users do not need any command-line tools.
+For native development and Rust media tests build the runtime once with `bash scripts/build-media.sh`, then `python3 scripts/pdf-runtime.py` (Python 3 and curl, use `python` on Windows). PDFium targets macOS 13+ on Apple Silicon and Windows x64. The media build also builds the still-image AVIF adapter against the same dav1d. Rebuild the runtime when upgrading from Phase 3. Cloud installation runs both steps automatically. On Apple Silicon install `brew install pkgconf cmake dav1d`. On Windows run the script from an MSYS2 UCRT64 shell with the packages listed in the Desktop workflow. Run Cargo and Tauri with the MSVC toolchain. On Linux install a C toolchain, nasm, pkg-config and development headers for zlib, libvpx, LAME, Opus and dav1d. Build-time downloads need network access. End users do not need any command-line tools.
 
 For Apple Silicon, use Xcode command-line tools and a clean runtime directory when switching from a previous build. The script verifies and builds libvpx 1.16.0, LAME 3.100 and Opus 1.6.1, then links the FFmpeg libraries into one replaceable dylib shared by FFmpeg and FFprobe. Keep the entire runtime directory together. The installed-app check encodes, probes and decodes VP8 and VP9 with a restricted PATH. See [DEPENDENCIES.md](DEPENDENCIES.md) for licensing and [PERFORMANCE.md](PERFORMANCE.md) for the complete installer budget.
 

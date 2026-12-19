@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: src-tauri/runtime
-          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
+          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/build-avif.sh','scripts/avif.c','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
       - name: Set up the UCRT media toolchain
         if: runner.os == 'Windows' && steps.runtime.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2
@@ -88,6 +88,11 @@ jobs:
         with:
           path: src-tauri/runtime
           key: ${{ steps.runtime.outputs.cache-primary-key }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Bundle pinned PDFium and license notices
+        run: python scripts/pdf-runtime.py
       - name: Include redistribution notices and capture build inventory
         run: |
           cp docs/media-notices/* src-tauri/runtime/
@@ -173,14 +178,10 @@ jobs:
           name: installer-${{ matrix.target }}
           path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }}
           if-no-files-found: error
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
       - name: Measure production sizes and release workloads
         env:
           TARGET: ${{ matrix.target }}
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-          PERF_STABLE: ${{ vars.PERF_STABLE }}
         run: |
           set -eo pipefail
           mkdir -p performance
@@ -191,7 +192,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
           # Record the production executable size before relinking with instrumentation.
           wc -c < "$release/media-toolbox$suffix" > performance/production-bytes.txt
-          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target "$TARGET" --example workload --example media_workload --features custom-protocol
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target "$TARGET" --example workload --example media_workload --example pdf_workload --features custom-protocol
           pnpm tauri build --target "$TARGET" --no-bundle --features native-smoke
           extra=()
           if [[ "$FULL" == true ]]; then extra+=(--full); fi
@@ -202,7 +203,16 @@ jobs:
           fi
           python bench/desktop_media.py "$release/media-toolbox$suffix" performance/desktop-media.json
           python bench/media.py "$release/examples/media_workload$suffix" performance/media.json "${extra[@]}"
-          python bench/check.py performance "$TARGET"
+          python bench/pdf.py "$release/examples/pdf_workload$suffix" performance/pdf.json "${extra[@]}" 2>&1 | tee performance/pdf.log || {
+            tail -8 performance/pdf.log | sed 's/^/::error::/'
+            exit 1
+          }
+      # Keep the PERF notice separate from individual workload annotations.
+      - name: Enforce existing performance and size budgets
+        env:
+          TARGET: ${{ matrix.target }}
+          PERF_STABLE: ${{ vars.PERF_STABLE }}
+        run: python bench/check.py performance "$TARGET"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

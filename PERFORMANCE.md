@@ -183,3 +183,35 @@ The full DMG must stay at or below **3,999,421 bytes**. This includes the native
 The Apple build links the two tools to one shared media library with link-time optimization and dead code stripping. It discovers required exports from their object files. The loader paths, encoders and packaged VP8/VP9 round trips are checked independently of the byte gate. The app uses installer compression for the embedded UI, local Inter Latin and system fallback fonts. No runtime downloads are needed.
 
 Measure idle memory over the same full process tree and windows as before. The virtual file list loads alongside the dashboard so selection does not wait on a module fetch. Its locale formatter is created only when displaying a file timestamp. The history store and media temp directory are opened on demand. The thumbnail LRU retains at most 128 entries and 8 MiB during interaction, then contracts to 16 entries and 1 MiB after 60 seconds without thumbnail requests. Mounted rows keep their images. Windows uses a one-shot WebView2 low-memory hint after two quiet seconds on launch or five inactive seconds after interaction. Input, playback and jobs restore normal mode. Unsupported runtimes keep their default policy. No working-set eviction or forced garbage collection is used.
+
+## Permanent PDF workloads (4.1)
+
+Run after preparing both runtime libraries. Use the matching target directory in CI and append .exe on Windows.
+
+```sh
+cargo build --locked --manifest-path src-tauri/Cargo.toml --release --example pdf_workload --features custom-protocol
+python3 bench/pdf.py src-tauri/target/release/examples/pdf_workload pdf.json
+python3 bench/pdf.py src-tauri/target/release/examples/pdf_workload pdf-full.json --full
+```
+
+PR checks generate 10 and 100 text/vector pages plus a 100-job open, last-page thumbnail, report and close loop with a 16 MiB post-warmup growth limit. Manual and weekly full runs add 1,000 and 10,000 pages and ten generated 2,048 × 1,536 image pages. The driver checks output page count, first-page rendered equality for lossless jobs, cancellation and absence of orphaned stages. It reports open and first render separately, the mean of ten thumbnail renders, throughput, logical staging bytes and sampled CPU and RSS using the media tree sampler. Fixture generation contributes to resource peaks. A 15 ms sample can miss short peaks. The native smoke test records selection, reorder and scroll frame gaps on 100 pages and rejects more than 20 mounted tiles. The existing startup, idle, workload and installer gates still apply unchanged.
+
+Development sample on the shared Linux x64 Cloud VM with release optimization and software rendering. Generated documents have repeated geometric artwork and selectable text. The image case downsamples synthetic photos with explicit lossy compression. Values are single observations, not production guarantees.
+
+| Pages | Open ms | First render ms | Thumbnail mean ms | Compress ms | Peak RSS MiB | Peak CPU % | Peak staged bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 6.4 | 56.8 | 2.2 | 2.5 | 16.56 | 79.4 | 5,426 |
+| 100 | 8.9 | 51.8 | 1.8 | 6.7 | 16.54 | 78.3 | 50,570 |
+| 1,000 | 7.2 | 45.8 | 1.9 | 63.5 | 18.84 | 87.1 | 503,257 |
+| 10,000 | 17.7 | 44.0 | 6.0 | 473.0 | 58.25 | 124.3 | 5,042,328 |
+| 10 image pages | 0.5 | 52.7 | 9.0 | 1,587 | 76.16 | 178.4 | 11,071,875 |
+
+10,000 pages compressed from 9,027,097 to 5,042,328 bytes at 21,140 pages/s. Cancellation including parse and cleanup took 72 ms. The 100-job repeat loop took 308 ms and remained within the growth guard. The image staging peak includes fixture publication. Earlier phases did not include PDF processing. Compare existing workloads on matching runners instead.
+
+### Phase 4.1 size investigation
+
+In the initial [8e1680f workflow](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/50468164601), both installers passed platform verification. The 12,205,568-byte Windows executable exceeded 11,452,672 bytes. The 8,431,515-byte Apple DMG exceeded 3,999,421 bytes. The preceding [Phase 3 build](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/50466637565) already measured 5,308,248 bytes on macOS. PDFium alone contributed an estimated 2,560,480 bytes with standalone LZMA compression. The full installer remains the authoritative measurement.
+
+Paired Linux x64 release native-smoke sessions under Xvfb compared d98bbfa with 8e1680f on the same VM, using the original 61-second initial and settled CPU windows. Median of three 10,000-file runs per build in alternating order. Startup 1,358 → 1,325 ms, initial CPU 7.07 → 6.96%, settled CPU 0.15 → 0.20%, idle RSS 527.0 → 517.4 MiB, peak RSS 719.6 → 718.1 MiB, scrolling 51.3 → 56.1 fps, p95 interaction 179 → 164 ms, selection 602 → 692 ms and queue 1,306 → 1,370 ms. Both builds missed initial CPU, idle memory, scrolling and interaction goals in this software-rendered environment.
+
+Profiling identified duplicate AV1 decoders and generic image decoder paths. Reusing the video runtime’s dav1d through a 112,864-byte libavif adapter and specializing PDF image operations reduced the uninstrumented Linux executable from 12,117,176 to 10,865,880 bytes in a development trial. The combined raw reduction was 1,138,432 bytes before license texts. Preserve the existing executable and complete-package gates. The installer includes the adapter, shared codec and notices.

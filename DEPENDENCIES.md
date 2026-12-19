@@ -11,7 +11,7 @@ The review used the resolved Cargo and pnpm manifests. The following licenses pe
 | fast_image_resize 6.2, resvg and usvg 0.51 | MIT or Apache-2.0 |
 | tiny-skia and tiny-skia-path 0.12 | BSD-3-Clause |
 | libwebp-sys 0.14.5 and its bundled libwebp | MIT bindings, BSD-3-Clause codec with separate PATENTS grant |
-| gamut-avif 2, gamut-core 3, gamut-av1 0.5 and heifer 1.7 (AVIF only) | MIT or Apache-2.0 |
+| gamut-avif 2, gamut-core 3, gamut-av1 0.5 and heifer 1.7 (AVIF container metadata only) | MIT or Apache-2.0 |
 | tiff 0.11 | MIT |
 | walkdir 2 | Unlicense or MIT |
 | png 0.18 (also a direct test fixture dependency) | MIT or Apache-2.0 |
@@ -35,11 +35,13 @@ Repeat the inventory after dependency updates with `pnpm licenses list --prod --
 
 ## Image distribution decisions
 
-The existing image-rs codecs cover most formats. fast_image_resize adds SIMD dispatch for RGBA without an extra worker pool. The libwebp C encoder supplies lossy WebP through a small FFI wrapper. resvg is built without default text, font and raster image loaders. The AVIF pair uses Rust codecs with explicit thread limits, avoiding extra system libraries and assembler prerequisites. HEVC features are off. Patent rights for HEVC and platform codec availability need review before enabling HEIC.
+The existing image-rs codecs cover most formats. fast_image_resize adds SIMD dispatch for RGBA without an extra worker pool. The libwebp C encoder supplies lossy WebP through a small FFI wrapper. resvg is built without default text, font and raster image loaders. AVIF encoding uses gamut-avif. To accommodate the PDF engine without bundling two AV1 decoders, the still-image decoder shares dav1d with FFmpeg. Header, animation, primary item and metadata checks remain in heifer. The Rust loader uses libloading 0.8.9 (ISC) to open the local adapter. HEVC features are off. Patent rights for HEVC and platform codec availability need review before enabling HEIC.
 
 This build avoids shipping a separate libvips installation and its LGPL distribution requirements. Additional JPEG, PNG and AV1 encoders (mozjpeg, oxipng and ravif) would duplicate functionality and add build or runtime costs. These are dependency and packaging tradeoffs. The benchmarks measure the selected pipeline, without a head-to-head comparison of all alternatives.
 
 Before redistribution, include the applicable MIT copyright and permission notices, BSD conditions and disclaimers, and any required Apache license, modification and NOTICE material. For libwebp preserve the vendor COPYING and PATENTS files and check third-party notices in the locked source. The codec license and patent grants have separate terms. Review regional codec patent requirements and generate a complete platform-specific notice bundle before public release.
+
+scripts/build-avif.sh verifies [libavif 1.4.2](https://github.com/AOMediaCodec/libavif/tree/v1.4.2) by SHA-256 and builds the read path with the dav1d backend. It uses the bundled libyuv scaling sources, without a second copy of the AV1 codec. Retain libavif-license.txt (BSD-2-Clause and third-party notices, including libyuv terms) and the dav1d notices. The adapter exposes only an RGBA decode function. The installed-app check verifies alpha and color without a system codec search.
 
 ## Offline media distribution
 
@@ -61,3 +63,16 @@ The FFmpeg configure flags for static archives describe an intermediate build st
 The runtime includes FFmpeg's LGPL text and the CI package copies the notices under docs/media-notices. The codec attribution files there are from Debian copyright inventories, including packaging notes and references to system license directories. The Rust notices come from the locked crates. Before commercial release, reconcile them with each actual Homebrew and MSYS2 package, including any compiler support libraries. Publish the complete corresponding source of the exact LGPL binaries, patches, configuration and build scripts alongside the binaries, and permit replacement, relinking and reverse engineering for debugging modifications. Preserve the source and notices beyond artifact expiry. Review [FFmpeg's legal checklist](https://ffmpeg.org/legal.html). Package manager versions can change on cache rebuilds.
 
 Open-source licenses alone do not settle patent obligations. Obtain distribution advice for the intended jurisdictions, especially for AVC, HEVC, MPEG-4 Visual, MPEG-2 and AAC. Use of a platform encoder does not establish a patent license for the product. No patent clearance, code signing or notarization is claimed for these engineering builds.
+
+## PDF runtime and redistribution
+
+| Component | Distribution and purpose |
+| --- | --- |
+| PDFium 159.0.8149.0 | BSD-style Chromium/PDFium terms plus component notices. Native page import, text, rendering, inspection and verification. |
+| pdfium-render 0.9.7 | MIT or Apache-2.0. Runtime binding, thread-safe calls, image 0.25 integration, PDFium 8125 API level. |
+| lopdf 0.48.0 | MIT. Native object editing, compression and password protection via RustCrypto. Default features disabled. |
+| getrandom 0.3.4, zeroize 1.9.2 | MIT or Apache-2.0. System randomness for encryption keys and preview tokens, clearing owned secret buffers. |
+
+scripts/pdf-runtime.py verifies the exact SHA-256 of each pypdfium2 5.15.2 wheel before extracting the native library, version data and supplied licenses. The build uses Windows AMD64, macOS 13 ARM64 or Linux x86-64. No Python package runs in the shipped app. Keep the PDFium build notices and their included third-party terms, including font, Unicode and image libraries, with the distribution. The wheels report empty feature flags and omit V8 and XFA. The build also copies docs/pdf-notices. Review the full locked transitive inventory per target, applicable font rights and encryption export obligations before commercial release. Recheck version, platform requirements, security fixes, ABI and notices together when updating pins.
+
+PDFium handles both page assembly and rendering. lopdf adds object-level transformations and encryption without another external program. QPDF would duplicate manipulation and require another packaged native dependency. pdf-extract would duplicate text extraction. Existing image encoders handle PNG, JPEG and WebP. This choice limits the number of runtimes but still adds a substantial native library to both installers.
