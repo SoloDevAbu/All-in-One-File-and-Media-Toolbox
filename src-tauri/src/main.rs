@@ -26,6 +26,8 @@ use updates::Updates;
 
 struct Workspace {
     proxy: Mutex<PreviewCache>,
+    media_clip: Mutex<Option<tempfile::NamedTempFile>>,
+    media_dir: Mutex<Option<tempfile::TempDir>>,
     preview_cancel: Mutex<Arc<AtomicBool>>,
     inputs: Mutex<HashMap<PathBuf, PathBuf>>,
     discovery: Mutex<Discovery>,
@@ -133,6 +135,7 @@ async fn stop_preview(app: AppHandle, clear: bool) {
         .unwrap()
         .store(true, Ordering::Release);
     if clear {
+        state.media_clip.lock().unwrap().take();
         let _ = tauri::async_runtime::spawn_blocking(move || {
             *app.state::<Workspace>()
                 .proxy
@@ -141,6 +144,101 @@ async fn stop_preview(app: AppHandle, clear: bool) {
         })
         .await;
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+enum View {
+    Metadata,
+    Still {
+        at: f64,
+        size: u32,
+    },
+    Wave {
+        at: f64,
+        length: f64,
+        track: usize,
+    },
+    Clip {
+        at: f64,
+        track: usize,
+        edit: Option<Box<media_toolbox::media::Media>>,
+    },
+}
+
+#[tauri::command]
+async fn media_view(
+    app: AppHandle,
+    path: PathBuf,
+    request: View,
+) -> Result<serde_json::Value, String> {
+    use media_toolbox::media::{self, preview};
+    use serde_json::json;
+    let state = app.state::<Workspace>();
+    {
+        let inputs = state.inputs.lock().unwrap();
+        if !inputs.contains_key(&path) {
+            return Err("Select the media file first".into());
+        }
+        if let View::Clip {
+            edit: Some(edit), ..
+        } = &request
+        {
+            if edit.sources().any(|p| !inputs.contains_key(p)) {
+                return Err("Select the watermark first".into());
+            }
+        }
+    }
+    let cancel = state.preview_cancel.lock().unwrap().clone();
+    let token = if cancel.load(Ordering::Acquire) {
+        let mut lock = state.preview_cancel.lock().unwrap();
+        if lock.load(Ordering::Acquire) {
+            *lock = Arc::new(AtomicBool::new(false));
+        }
+        lock.clone()
+    } else {
+        cancel
+    };
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<_> {
+        let _guard = PREVIEW.lock().unwrap_or_else(|p| p.into_inner());
+        let ctx = JobContext {
+            cancel: &token,
+            progress: &|_| {},
+        };
+        let state = app.state::<Workspace>();
+        Ok(match request {
+            View::Metadata => json!(media::probe(&path, &ctx)?),
+            View::Wave { at, length, track } => {
+                json!(preview::wave(&path, at, length, track, &ctx)?)
+            }
+            View::Still { at, size } => json!(preview::still(&path, at, size, &ctx)?),
+            View::Clip { at, track, edit } => {
+                // A user who only inspects or edits files needs no preview directory
+                // or asset grant. The preview mutex serializes first use.
+                let directory = {
+                    let mut slot = state.media_dir.lock().unwrap();
+                    if slot.is_none() {
+                        let dir = tempfile::Builder::new()
+                            .prefix("toolbox-preview-")
+                            .tempdir()?;
+                        app.asset_protocol_scope()
+                            .allow_directory(dir.path().canonicalize()?, false)?;
+                        *slot = Some(dir);
+                    }
+                    slot.as_ref().unwrap().path().canonicalize()?
+                };
+                let (file, label) =
+                    preview::clip(&path, at, &directory, edit.map(|b| *b), track, &ctx)?;
+                anyhow::ensure!(!token.load(Ordering::Acquire), "Cancelled");
+                let data = json!({"path":file.path(),"label":label});
+                *state.media_clip.lock().unwrap() = Some(file);
+                data
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -230,6 +328,37 @@ async fn choose_output(
     Ok(dir)
 }
 
+// WebView2 can trim its own caches when idle. Leave older runtimes alone.
+#[tauri::command]
+fn memory_hint(window: tauri::WebviewWindow, idle: bool) {
+    #[cfg(windows)]
+    {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+        // SAFETY: with_webview runs on the owning UI thread. The controller and
+        // checked COM interface stay inside the callback and outlive both calls.
+        let _ = window.with_webview(move |view| unsafe {
+            if let Ok(webview) = view
+                .controller()
+                .CoreWebView2()
+                .and_then(|v| v.cast::<ICoreWebView2_19>())
+            {
+                let level = if idle {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                } else {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                };
+                let _ = webview.SetMemoryUsageTargetLevel(level);
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (window, idle);
+}
+
 #[tauri::command]
 fn configure(state: State<Workspace>, limit: usize) -> Result<(), String> {
     state.queue.configure(limit).map_err(|e| e.to_string())
@@ -257,6 +386,13 @@ async fn submit(
     }
     options.validate().map_err(|e| e.to_string())?;
     let inputs = state.inputs.lock().unwrap();
+    if let Operation::Media { edit } = &options.operation {
+        if edit.sources().any(|p| !inputs.contains_key(p))
+            || (!edit.extra.is_empty() && paths.len() != 1)
+        {
+            return Err("Reselect all merge inputs and watermarks".into());
+        }
+    }
     let updates = state.updates.lock().unwrap();
     let retry = paths.len() == 1
         && !options.overwrite
@@ -290,6 +426,9 @@ async fn submit(
                     .clone()
                     .unwrap_or_else(|| (inputs.get(&source).cloned().unwrap_or_default(), i + 1));
             }
+            if let Operation::Media { edit } = &mut options.operation {
+                edit.index = placement.as_ref().map_or(i + 1, |(_, n)| *n);
+            }
             Task {
                 source,
                 options,
@@ -315,7 +454,106 @@ fn finish_smoke(app: tauri::AppHandle, passed: bool) {
     app.exit(if passed { 0 } else { 1 });
 }
 
+#[cfg(feature = "native-smoke")]
+#[tauri::command]
+async fn media_fixture(app: AppHandle, kind: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        use media_toolbox::media::{runner, Media};
+        let state = app.state::<Workspace>();
+        let root = state.fixture.path().canonicalize()?;
+        let ctx = JobContext {
+            cancel: &AtomicBool::new(false),
+            progress: &|_| {},
+        };
+        let source = root.join("Golden hour.mp4");
+        if !source.exists() {
+            let mut cmd = runner::command(false);
+            if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
+                cmd.args([
+                    "-loop",
+                    "1",
+                    "-framerate",
+                    "24",
+                    "-f",
+                    "image2",
+                    "-pattern_type",
+                    "none",
+                    "-i",
+                ])
+                .arg(root.join("sample.png"));
+            } else {
+                cmd.args(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24"]);
+            }
+            cmd.args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=48000",
+                "-af",
+                "volume=0.6+0.35*sin(6*t):eval=frame",
+                "-t",
+                "3",
+                "-c:v",
+                "mpeg4",
+                "-threads",
+                "2",
+                "-c:a",
+                "aac",
+            ]);
+            if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
+                cmd.args(["-vf", "scale=768:512,crop=720:404:24:48"]);
+            }
+            cmd.arg(&source);
+            runner::run(cmd, &ctx, 3., 30)?;
+        }
+        let path = match kind.as_str() {
+            "audio" => {
+                let p = root.join("Evening theme.wav");
+                Media {
+                    format: "wav".into(),
+                    audio: "pcm_s16le".into(),
+                    ..Default::default()
+                }
+                .export(&source, &p, &ctx)?;
+                p
+            }
+            "gif" => {
+                let p = root.join("Golden hour.gif");
+                Media {
+                    format: "gif".into(),
+                    audio: "none".into(),
+                    width: 360,
+                    fps: 12.,
+                    ..Default::default()
+                }
+                .export(&source, &p, &ctx)?;
+                p
+            }
+            _ => source,
+        };
+        state
+            .discovery
+            .lock()
+            .unwrap()
+            .files(vec![path])
+            .map_err(anyhow::Error::msg)?;
+        app.emit("selection", Option::<String>::None)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
+}
+
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-bundled-media"))
+    {
+        if let Err(e) = media_toolbox::media::self_check() {
+            eprintln!("Bundled media verification failed {e:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let builder = tauri::Builder::default()
         .setup(|app| {
             let config = app.path().app_config_dir()?.join("destination.json");
@@ -342,6 +580,7 @@ fn main() {
             let queue = Queue::new(move |job| {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
+                        Operation::Media { .. } => "media",
                         Operation::Info => "info",
                         Operation::Image { .. } => "image",
                         Operation::Convert { .. } => "convert",
@@ -358,6 +597,8 @@ fn main() {
                 }
             });
             app.manage(Workspace {
+                media_dir: Mutex::default(),
+                media_clip: Mutex::default(),
                 updates,
                 discovery: Mutex::default(),
                 inputs: Mutex::default(),
@@ -396,6 +637,7 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            memory_hint,
             choose_inputs,
             read_inputs,
             release_inputs,
@@ -403,12 +645,14 @@ fn main() {
             preview,
             stop_preview,
             image_preview,
+            media_view,
             choose_output,
             output_directory,
             submit,
             cancel,
             configure,
             measure,
+            media_fixture,
             finish_smoke
         ])
         .on_page_load(|window, payload| {
@@ -427,6 +671,7 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        memory_hint,
         choose_inputs,
         read_inputs,
         release_inputs,
@@ -434,6 +679,7 @@ fn main() {
         preview,
         stop_preview,
         image_preview,
+        media_view,
         choose_output,
         output_directory,
         submit,

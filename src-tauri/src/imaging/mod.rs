@@ -9,7 +9,6 @@ pub use decode::{avif_hint, read_image, svg_hint, Source};
 use image::{GenericImageView, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::File,
     io::Write,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -238,7 +237,12 @@ impl Processor for Recipe {
     fn extension(&self) -> Option<&'static str> {
         Some(self.format.extension())
     }
-    fn run(&self, path: &Path, ctx: &JobContext, stage: Option<&mut File>) -> Result<String> {
+    fn run(
+        &self,
+        path: &Path,
+        ctx: &JobContext,
+        stage: Option<&mut tempfile::NamedTempFile>,
+    ) -> Result<String> {
         let (encoded, summary) = self.render(path, ctx)?;
         stage
             .context("Missing image staging file")?

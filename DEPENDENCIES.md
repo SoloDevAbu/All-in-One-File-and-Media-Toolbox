@@ -5,6 +5,7 @@ The review used the resolved Cargo and pnpm manifests. The following licenses pe
 | Component | License |
 | --- | --- |
 | Tauri runtime, build crate, JavaScript API and CLI | MIT or Apache-2.0 |
+| webview2-com 0.39 and windows-core 0.62 | MIT and MIT or Apache-2.0 respectively. Windows-only WebView2 memory policy. |
 | rfd native dialogs | MIT |
 | image with JPEG, PNG, WebP, BMP, TIFF and ICO features | MIT or Apache-2.0 |
 | fast_image_resize 6.2, resvg and usvg 0.51 | MIT or Apache-2.0 |
@@ -39,3 +40,24 @@ The existing image-rs codecs cover most formats. fast_image_resize adds SIMD dis
 This build avoids shipping a separate libvips installation and its LGPL distribution requirements. Additional JPEG, PNG and AV1 encoders (mozjpeg, oxipng and ravif) would duplicate functionality and add build or runtime costs. These are dependency and packaging tradeoffs. The benchmarks measure the selected pipeline, without a head-to-head comparison of all alternatives.
 
 Before redistribution, include the applicable MIT copyright and permission notices, BSD conditions and disclaimers, and any required Apache license, modification and NOTICE material. For libwebp preserve the vendor COPYING and PATENTS files and check third-party notices in the locked source. The codec license and patent grants have separate terms. Review regional codec patent requirements and generate a complete platform-specific notice bundle before public release.
+
+## Offline media distribution
+
+FFmpeg and FFprobe share one runtime for decoding, encoding, muxing, filtering, GIF palettes and playback proxies. Adding Symphonia or a second GIF engine would duplicate decoding, timestamp and error handling. The app uses no separately installed player. The developer build downloads the [FFmpeg n8.1.4 source archive](https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n8.1.4) and validates SHA-256 against scripts/build-media.sh. That script lists enabled codecs, muxers, filters and protocols. Network protocols, automatic library discovery, GPL, nonfree and version-3-only options are excluded. The packager checks the configuration and selected encoders and records the runtime version in BUILD.txt.
+
+| Component | Terms and use |
+| --- | --- |
+| FFmpeg 8.1.4 | LGPL 2.1 or later in this configuration, dynamically linked programs and libraries. No libx264 or libx265. |
+| LAME | LGPL, MP3 encoding. Retain source, copyright, license, modification and relinking rights. |
+| libvpx and dav1d | BSD-style terms, VP8/9 encoding and AV1 decoding. Preserve notices, disclaimers and applicable patent grants. |
+| libopus and zlib | BSD-style Opus license with separate patent grants, zlib license for compression support. |
+| font8x8 0.3.1, fs2 0.4.3 and http-range 0.1.6 | MIT, MIT or Apache-2.0, and MIT respectively. Bitmap text, free-space monitoring and local asset range support. |
+| VideoToolbox and Media Foundation | OS components used through platform APIs. Availability and hardware support vary. |
+
+On Apple Silicon, scripts/mac-codecs.sh verifies the [libvpx 1.16.0 source](https://codeload.github.com/webmproject/libvpx/tar.gz/refs/tags/v1.16.0) and includes its LICENSE and PATENTS. Its 8-bit realtime encoders match the app’s YUV420p exports. FFmpeg supplies VP8 and VP9 decoding. On the same target, the script builds [LAME 3.100](https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz) without its standalone frontend and redundant MP3 decoder, plus [Opus 1.6.1](https://codeload.github.com/xiph/opus/tar.gz/refs/tags/v1.6.1). FFmpeg retains MP3 and Opus decoding. The runtime includes upstream license texts and the Opus patent reference.
+
+The FFmpeg configure flags for static archives describe an intermediate build step. scripts/apple-media.mk links those archives and the encoder archives for libvpx, LAME and Opus into libtoolbox-media.dylib and links both command-line programs dynamically to that library. Retain the makefile with the corresponding sources and build flags so recipients can rebuild and replace it.
+
+The runtime includes FFmpeg's LGPL text and the CI package copies the notices under docs/media-notices. The codec attribution files there are from Debian copyright inventories, including packaging notes and references to system license directories. The Rust notices come from the locked crates. Before commercial release, reconcile them with each actual Homebrew and MSYS2 package, including any compiler support libraries. Publish the complete corresponding source of the exact LGPL binaries, patches, configuration and build scripts alongside the binaries, and permit replacement, relinking and reverse engineering for debugging modifications. Preserve the source and notices beyond artifact expiry. Review [FFmpeg's legal checklist](https://ffmpeg.org/legal.html). Package manager versions can change on cache rebuilds.
+
+Open-source licenses alone do not settle patent obligations. Obtain distribution advice for the intended jurisdictions, especially for AVC, HEVC, MPEG-4 Visual, MPEG-2 and AAC. Use of a platform encoder does not establish a patent license for the product. No patent clearance, code signing or notarization is claimed for these engineering builds.

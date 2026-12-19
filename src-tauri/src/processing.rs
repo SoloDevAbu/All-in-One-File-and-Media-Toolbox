@@ -38,6 +38,7 @@ pub enum Operation {
     Checksum { algorithm: Algorithm },
     Convert { format: Format },
     Image { edit: Box<Recipe> },
+    Media { edit: Box<crate::media::Media> },
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -61,6 +62,10 @@ impl Options {
         );
         if let Operation::Image { edit } = &self.operation {
             edit.validate()?;
+        }
+        if let Operation::Media { edit } = &self.operation {
+            edit.validate()?;
+            ensure!(!self.overwrite, "Media jobs preserve existing files");
         }
         if let Some(dir) = &self.directory {
             validate(dir, true)?;
@@ -97,7 +102,12 @@ impl JobContext<'_> {
 
 // Adapters write only to a staging file. The engine owns publication and cleanup.
 pub trait Processor: Sync {
-    fn run(&self, source: &Path, ctx: &JobContext, stage: Option<&mut File>) -> Result<String>;
+    fn run(
+        &self,
+        source: &Path,
+        ctx: &JobContext,
+        stage: Option<&mut NamedTempFile>,
+    ) -> Result<String>;
     fn extension(&self) -> Option<&'static str> {
         None
     }
@@ -108,6 +118,7 @@ struct Convert(Format);
 
 pub fn registry(operation: Operation) -> Box<dyn Processor> {
     match operation {
+        Operation::Media { edit } => edit,
         Operation::Image { edit } => edit,
         Operation::Info => Box::new(Information),
         Operation::Checksum { algorithm } => Box::new(Checksum(algorithm)),
@@ -115,7 +126,7 @@ pub fn registry(operation: Operation) -> Box<dyn Processor> {
     }
 }
 impl Processor for Information {
-    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut File>) -> Result<String> {
+    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut NamedTempFile>) -> Result<String> {
         ctx.step(25)?;
         Ok(serde_json::to_string_pretty(&inspect_selected(path)?)?)
     }
@@ -154,7 +165,7 @@ fn digest<D: Digest>(path: &Path, ctx: &JobContext) -> Result<String> {
     Ok(hex)
 }
 impl Processor for Checksum {
-    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut File>) -> Result<String> {
+    fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut NamedTempFile>) -> Result<String> {
         match self.0 {
             Algorithm::Md5 => digest::<md5::Md5>(path, ctx),
             Algorithm::Sha1 => digest::<sha1::Sha1>(path, ctx),
@@ -171,7 +182,12 @@ impl Processor for Convert {
             Format::Webp => "webp",
         })
     }
-    fn run(&self, path: &Path, ctx: &JobContext, stage: Option<&mut File>) -> Result<String> {
+    fn run(
+        &self,
+        path: &Path,
+        ctx: &JobContext,
+        stage: Option<&mut NamedTempFile>,
+    ) -> Result<String> {
         ctx.step(10)?;
         let img = decode(path)?;
         ctx.step(55)?;
@@ -208,6 +224,7 @@ fn publish(task: &Task, dir: &Path, ext: &str, mut stage: NamedTempFile) -> Resu
         .and_then(|s| s.to_str())
         .context("Invalid filename")?;
     let base = match &task.options.operation {
+        Operation::Media { edit } => edit.stem(stem, &task.options.suffix)?,
         Operation::Image { edit } => edit.stem(stem, &task.options.suffix)?,
         _ => format!("{}{}", stem, task.options.suffix),
     };
@@ -247,6 +264,11 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
         validate(&task.source, false)?;
     }
     task.options.validate()?;
+    if let Operation::Media { edit } = &task.options.operation {
+        if edit.parts > 1 {
+            return crate::media::split(task, edit, ctx);
+        }
+    }
     let tool = registry(task.options.operation.clone());
     let dir = task
         .options
@@ -286,7 +308,7 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
         .map(|_| NamedTempFile::new_in(dir))
         .transpose()
         .context("Cannot create output in this folder")?;
-    let value = tool.run(&task.source, ctx, stage.as_mut().map(|t| t.as_file_mut()))?;
+    let value = tool.run(&task.source, ctx, stage.as_mut())?;
     ctx.step(96)?;
     let path = if let (Some(mut file), Some(ext)) = (stage, ext) {
         if tool.extension().is_none() {
@@ -298,7 +320,12 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     } else {
         None
     };
-    let input_bytes = task.source.metadata().map_or(0, |m| m.len());
+    let mut input_bytes = task.source.metadata().map_or(0, |m| m.len());
+    if let Operation::Media { edit } = &task.options.operation {
+        for source in &edit.extra {
+            input_bytes += source.metadata().map_or(0, |m| m.len());
+        }
+    }
     let output_bytes = path
         .as_ref()
         .and_then(|p| p.metadata().ok())

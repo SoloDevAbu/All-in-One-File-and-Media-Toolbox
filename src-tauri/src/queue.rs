@@ -34,6 +34,7 @@ struct State {
     running: HashMap<u64, (Arc<AtomicBool>, bool)>,
     workers: usize,
     image_limit: usize,
+    media: std::collections::HashMap<u64, bool>,
     refreshed: Option<Instant>,
     next: u64,
     limit: usize,
@@ -77,7 +78,7 @@ impl Queue {
         if tasks.iter().any(|t| {
             matches!(
                 t.options.operation,
-                Operation::Convert { .. } | Operation::Image { .. }
+                Operation::Convert { .. } | Operation::Image { .. } | Operation::Media { .. }
             )
         }) {
             state.refresh_budget();
@@ -131,13 +132,18 @@ impl Queue {
             };
             let last = std::cell::Cell::new(None::<Instant>);
             job.status = "Running";
+            let highest = std::cell::Cell::new(0);
             let progress = |percent| {
+                if percent <= highest.get() {
+                    return;
+                }
                 if last
                     .get()
                     .is_some_and(|stamp| stamp.elapsed() < Duration::from_millis(80))
                 {
                     return;
                 }
+                highest.set(percent);
                 last.set(Some(Instant::now()));
                 (self.notify)(&Job {
                     progress: percent,
@@ -167,7 +173,9 @@ impl Queue {
                 }
             }
             (self.notify)(&job);
-            self.state.lock().unwrap().running.remove(&job.id);
+            let mut state = self.state.lock().unwrap();
+            state.running.remove(&job.id);
+            state.media.remove(&job.id);
         }
     }
 }
@@ -193,13 +201,32 @@ impl State {
         }
         let image = matches!(
             self.waiting.front()?.task.options.operation,
-            Operation::Convert { .. } | Operation::Image { .. }
+            Operation::Convert { .. } | Operation::Image { .. } | Operation::Media { .. }
         );
         if image {
             self.refresh_budget();
             if self.running.values().filter(|(_, image)| *image).count() >= self.image_limit {
                 return None;
             }
+        }
+        let front = self.waiting.front()?;
+        if let Operation::Media { edit } = &front.task.options.operation {
+            // One hardware session. Limit concurrent software decoders by mode and memory.
+            let parallel = self.limit >= 3
+                && self.image_limit >= 4
+                && edit.mode == "performance"
+                && !matches!(edit.video.as_str(), "auto" | "h264" | "hevc")
+                && edit.extra.is_empty();
+            if self.media.len()
+                >= if parallel && self.media.values().all(|allowed| *allowed) {
+                    2
+                } else {
+                    1
+                }
+            {
+                return None;
+            }
+            self.media.insert(front.job.id, parallel);
         }
         let pending = self.waiting.pop_front()?;
         let flag = Arc::new(AtomicBool::new(false));

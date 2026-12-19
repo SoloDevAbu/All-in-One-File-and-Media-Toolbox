@@ -38,15 +38,20 @@ import {
   type Options,
   type Info,
 } from "./model"
-import { Preferences, DropZone, FilesPanel } from "./Workspace"
+import { Preferences, DropZone } from "./Workspace"
+import FilesPanel from "./FilesPanel"
 import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
+import { watchIdle } from "./memory"
 
+const loadMedia = () => import("./media/Studio")
+const Studio = lazy(loadMedia)
 const loadJobs = () => import("./JobList")
 const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
+  void loadMedia()
   void loadJobs()
   void loadEditor()
   void loadControls()
@@ -74,6 +79,13 @@ export function mergeFiles(current: Input[], incoming: Info[]) {
 }
 
 export default function App() {
+  useEffect(() => {
+    if (desktop && navigator.userAgent.includes("Windows")) {
+      return watchIdle((idle) => {
+        void invoke("memory_hint", { idle }).catch(() => {})
+      })
+    }
+  }, [])
   const [page, setPage] = useState<Page>("Dashboard")
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("")
@@ -270,7 +282,7 @@ export default function App() {
       ),
     )
 
-  const editing = !searching && tool?.category === 0
+  const editing = !searching && tool && tool.category !== 6
   const historyPage = page === "Processing History"
   return (
     <div
@@ -495,6 +507,28 @@ export default function App() {
                         suffix: settings.suffix,
                       },
                     )
+                  }
+                />
+              </Suspense>
+            ) : tool && tool.category !== 6 ? (
+              <Suspense fallback={null}>
+                <Studio
+                  key={tool.id}
+                  id={tool.id}
+                  files={files}
+                  busy={discovering}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  {...destination}
+                  submit={(paths, edit) =>
+                    void submit(paths, {
+                      operation: { tool: "media", edit },
+                      directory,
+                      report: false,
+                      overwrite: false,
+                      suffix: settings.suffix,
+                    })
                   }
                 />
               </Suspense>

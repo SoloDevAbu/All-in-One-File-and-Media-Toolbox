@@ -11,12 +11,18 @@ export const subscribe = (notify: () => void) => {
 let version = 0
 let outstanding = 0
 let pending = false
-let history: Job[] = []
-try {
-  const saved = JSON.parse(localStorage.getItem("history.v1") ?? "[]")
-  if (Array.isArray(saved)) history = saved.slice(0, 50)
-} catch {
-  /* Corrupt or unavailable storage starts with an empty history. */
+let history: Job[] | undefined
+export function jobHistory(): Job[] {
+  if (!history) {
+    history = []
+    try {
+      const saved = JSON.parse(localStorage.getItem("history.v1") ?? "[]")
+      if (Array.isArray(saved)) history = saved.slice(0, 50)
+    } catch {
+      // An unavailable store must not prevent queue processing.
+    }
+  }
+  return history
 }
 
 const records = new Map<number, Job>()
@@ -24,7 +30,7 @@ const failed = new Set<number>()
 export const hasFailures = () => failed.size > 0
 const finished = new Set<number>()
 let order: number[] = []
-const summary = {
+const images = {
   count: 0,
   completed: 0,
   failed: 0,
@@ -33,9 +39,33 @@ const summary = {
   input: 0,
   output: 0,
 }
-export const imageSummary = () => summary
+const media = { ...images }
+export const imageSummary = () => images
+export const mediaSummary = () => media
+const started = new Map<number, number>()
+export function remaining(job: Job) {
+  const t = started.get(job.id)
+  if (!t || job.progress < 4 || job.progress >= 96) return ""
+  return (
+    " · ~" +
+    Math.max(
+      1,
+      Math.round(
+        (((Date.now() - t) / 1000) * (100 - job.progress)) / job.progress,
+      ),
+    ) +
+    "s left"
+  )
+}
 function tally(job: Job, delta: number) {
-  if (job.options.operation.tool !== "image") return
+  const op = job.options.operation.tool
+  if (op !== "media" && op !== "image") return
+  const summary = op === "image" ? images : media
+  if (delta === 1 && op === "media") {
+    if (job.status === "Running" && !started.has(job.id))
+      started.set(job.id, Date.now())
+    else if (!active(job)) started.delete(job.id)
+  }
   summary.count += delta
   summary.progress += delta * (active(job) ? job.progress : 100)
   if (job.status === "Failed") summary.failed += delta
@@ -68,7 +98,6 @@ function persist() {
 export const jobVersion = () => version
 export const jobCount = () => outstanding
 export const jobError = () => storageError
-export const jobHistory = () => history
 export const jobLength = () => order.length
 export const jobAt = (index: number) =>
   records.get(order[order.length - 1 - index])!
@@ -90,7 +119,7 @@ export function clearJobs(past: boolean) {
 export function applyJobs(jobs: Job[], more: boolean) {
   pending = more
   const completed: Job[] = []
-  let stamp = Math.max(Date.now(), (history[0]?.id ?? 0) + 1)
+  let stamp = 0
   for (const job of jobs) {
     const old = records.get(job.id)
     if (!old) order.push(job.id)
@@ -102,11 +131,12 @@ export function applyJobs(jobs: Job[], more: boolean) {
     else {
       finished.add(job.id)
       if (job.status !== "Completed") failed.add(job.id)
+      if (!stamp) stamp = Math.max(Date.now(), (jobHistory()[0]?.id ?? 0) + 1)
       completed.push({ ...job, id: stamp++ })
     }
   }
   if (completed.length) {
-    history = [...completed.reverse(), ...history].slice(0, 50)
+    history = [...completed.reverse(), ...jobHistory()].slice(0, 50)
     persist()
   }
   if (finished.size > 16384) {

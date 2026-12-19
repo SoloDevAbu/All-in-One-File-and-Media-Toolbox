@@ -7,16 +7,62 @@ const budget = 8 * 1024 * 1024
 let bytes = 0
 let running = false
 let generation = 0
+let trimTimer: ReturnType<typeof setTimeout> | undefined
 
 function cacheImage(info: Info, url: string) {
   if (cache.has(info)) return
   cache.set(info, url)
   bytes += url.length * 2
+  trim(budget, 128)
+  scheduleTrim()
+}
+
+// Keep an immediate scroll-back buffer, then shed older thumbnails. Images in
+// mounted rows remain visible and pending work is independent of this cache.
+function scheduleTrim() {
+  clearTimeout(trimTimer)
+  if (cache.size > 16 || bytes > budget / 8) {
+    trimTimer = setTimeout(() => trim(budget / 8, 16), 60_000)
+  }
+}
+function trim(limit: number, count: number) {
   for (const [key, image] of cache) {
-    if (bytes <= budget && cache.size <= 128) break
+    if (bytes <= limit && cache.size <= count) break
     cache.delete(key)
     bytes -= image.length * 2
   }
+}
+
+async function soundThumbnail(file: Info) {
+  const canvas = document.createElement("canvas")
+  canvas.width = 96
+  canvas.height = 64
+  const c = canvas.getContext("2d")
+  if (!c) return ""
+  const peaks = await invoke<number[]>("media_view", {
+    path: file.path,
+    request: { kind: "wave", at: 0, length: 3, track: 0 },
+  })
+  const max = Math.max(1, ...peaks)
+  c.fillStyle = "#2a2050"
+  c.fillRect(0, 0, 96, 64)
+  c.fillStyle = "#b59aff"
+  for (let i = 0; i < 32; i++) {
+    const bar = Math.max(
+      1,
+      (24 *
+        Math.max(
+          0,
+          ...peaks.slice(
+            Math.floor((i * peaks.length) / 32),
+            Math.ceil(((i + 1) * peaks.length) / 32),
+          ),
+        )) /
+        max,
+    )
+    c.fillRect(i * 3, 32 - bar, 2, 2 * bar)
+  }
+  return canvas.toDataURL()
 }
 
 async function serve() {
@@ -28,7 +74,14 @@ async function serve() {
       pending.delete(file)
       try {
         const started = generation
-        const url = await invoke<string>("preview", { path: file.path })
+        const url = file.image
+          ? await invoke<string>("preview", { path: file.path })
+          : /\.(wav|flac|mp3|opus|ogg|aac|m4a|aiff?)$/i.test(file.name)
+            ? await soundThumbnail(file)
+            : await invoke<string>("media_view", {
+                path: file.path,
+                request: { kind: "still", at: 0, size: 112 },
+              })
         if (started === generation) cacheImage(file, url)
         show(url)
       } catch {
@@ -44,6 +97,7 @@ export function preview(file: Info, show: (url: string) => void) {
   if (hit) {
     cache.delete(file)
     cache.set(file, hit)
+    scheduleTrim()
     show(hit)
     return
   }
@@ -59,6 +113,7 @@ export function preview(file: Info, show: (url: string) => void) {
   }
 }
 export function clearPreviews() {
+  clearTimeout(trimTimer)
   generation++
   pending.clear()
   cache.clear()

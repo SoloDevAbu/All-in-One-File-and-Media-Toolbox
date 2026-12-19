@@ -24,7 +24,7 @@ import {
 
 type Change = (patch: Partial<Recipe>) => void
 type Props = { edit: Recipe; update: Change }
-function Check({
+export function Check({
   name,
   value,
   set,
@@ -44,7 +44,7 @@ function Check({
     </label>
   )
 }
-function NumberField({
+export function NumberField({
   name,
   value,
   set,
