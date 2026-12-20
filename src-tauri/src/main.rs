@@ -722,6 +722,7 @@ fn main() {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
                         Operation::Rename { .. } => "rename",
+                        Operation::Metadata { .. } => "metadata",
                         Operation::Archive { .. } => "archive",
                         Operation::Media { .. } => "media",
                         Operation::Pdf { .. } => "pdf",
@@ -781,7 +782,7 @@ fn main() {
                         .discovery
                         .try_lock()
                         .map_err(|_| "Finish the current selection first".to_string())
-                        .and_then(|mut discovery| discovery.files(paths.clone()));
+                        .and_then(|mut discovery| discovery.dropped(paths.clone()));
                     let _ = window.emit("selection", result.err());
                 }
             }
@@ -793,6 +794,7 @@ fn main() {
             file_views::rename_page,
             file_views::rename_commit,
             file_views::rename_history,
+            file_views::metadata_view,
             file_views::archive_index,
             file_views::archive_page,
             file_views::stop_file_view,
@@ -840,6 +842,7 @@ fn main() {
         file_views::rename_page,
         file_views::rename_commit,
         file_views::rename_history,
+        file_views::metadata_view,
         file_views::archive_index,
         file_views::archive_page,
         file_views::stop_file_view,

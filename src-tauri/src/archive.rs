@@ -287,7 +287,7 @@ impl Scan<'_> {
         }
         let mut output = None;
         if let Some(root) = self.out.filter(|_| keep) {
-            let dest = root.join(name);
+            let dest = name.split('/').fold(root.to_path_buf(), |p, c| p.join(c));
             let parent = if folder {
                 dest.as_path()
             } else {
@@ -344,9 +344,9 @@ impl Scan<'_> {
     }
 }
 
-struct Limited<R> {
-    inner: R,
-    budget: std::rc::Rc<std::cell::Cell<u64>>,
+pub(crate) struct Limited<R> {
+    pub(crate) inner: R,
+    pub(crate) budget: std::rc::Rc<std::cell::Cell<u64>>,
 }
 impl<R: Read> Read for Limited<R> {
     fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
@@ -355,7 +355,7 @@ impl<R: Read> Read for Limited<R> {
             self.budget
                 .get()
                 .checked_sub(n as u64)
-                .ok_or(io::Error::other("Archive index or stream limit exceeded"))?,
+                .ok_or_else(|| io::Error::other("Archive index or stream limit exceeded"))?,
         );
         Ok(n)
     }
@@ -385,9 +385,13 @@ impl Edit {
             .as_deref()
             .unwrap_or(task.source.parent().context("Invalid path")?);
         files::validate(parent, true)?;
-        let dir = tempfile::Builder::new()
-            .prefix(".toolbox-")
-            .tempdir_in(parent)?;
+        let mut builder = tempfile::Builder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let dir = builder.prefix(".toolbox-").tempdir_in(parent)?;
         let root = dir.path().canonicalize()?;
         let (rows, written) = self.scan(&task.source, ctx, Some(&root), false)?;
         let stem = task
@@ -546,10 +550,32 @@ impl Edit {
                     budget: std::rc::Rc::new(std::cell::Cell::new(limit + 64 * 1024 * 1024)),
                 });
                 let mut long = None;
+                let mut pax = false;
                 for entry in tar.entries()?.raw(true) {
                     let mut entry = entry?;
                     let t = entry.header().entry_type();
+                    ctx.step(2)?;
+                    if t.is_pax_local_extensions() {
+                        ensure!(
+                            !pax && long.is_none() && entry.size() <= 65536,
+                            "Invalid PAX header"
+                        );
+                        pax = true;
+                        let mut block = Vec::new();
+                        entry.read_to_end(&mut block)?;
+                        for attr in tar::PaxExtensions::new(&block) {
+                            let attr = attr?;
+                            match attr.key()? {
+                                "path" if long.is_none() => long = Some(attr.value()?.to_owned()),
+                                "mtime" | "atime" | "ctime" | "uid" | "gid" | "uname" | "gname" => {
+                                }
+                                _ => bail!("Unsupported PAX field"),
+                            }
+                        }
+                        continue;
+                    }
                     if t.is_gnu_longname() {
+                        ensure!(!pax, "Conflicting extended name");
                         ensure!(
                             entry.size() <= 1025 && long.is_none(),
                             "Invalid long filename"
@@ -563,6 +589,7 @@ impl Edit {
                         (t.is_dir() || t.is_file()) && entry.link_name_bytes().is_none(),
                         "Unsupported TAR entry. Links and special files are forbidden"
                     );
+                    pax = false;
                     let name = match long.take() {
                         Some(n) => n,
                         None => String::from_utf8(entry.path_bytes().to_vec())?,
@@ -575,7 +602,7 @@ impl Edit {
                         Some(&mut entry),
                     )?;
                 }
-                ensure!(long.is_none(), "Incomplete TAR entry");
+                ensure!(!pax && long.is_none(), "Incomplete TAR entry");
                 let mut tail = tar.into_inner();
                 let mut block = [0; 512];
                 tail.read_exact(&mut block)

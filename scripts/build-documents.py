@@ -10,6 +10,7 @@ base = Path(__file__).resolve().parents[1]
 crate = base / "document-worker"
 runtime = base / "src-tauri/runtime"
 runtime.mkdir(exist_ok=True)
+subprocess.run([sys.executable, base / "scripts/file-notices.py"], check=True)
 subprocess.run(["cargo", "build", "--release", "--locked"], cwd=crate, check=True)
 graph = json.loads(subprocess.check_output(
     ["cargo", "metadata", "--locked", "--format-version", "1"], cwd=crate))

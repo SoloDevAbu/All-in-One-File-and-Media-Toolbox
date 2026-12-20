@@ -80,6 +80,9 @@ export default function Rename(p: Inputs & { queued: () => void }) {
       invoke<History | null>("rename_history")
         .then(remember)
         .catch((e) => fail(String(e)))
+    return () => {
+      if (desktop) void invoke("stop_file_view")
+    }
   }, [])
   useEffect(() => {
     let live = true
@@ -103,7 +106,6 @@ export default function Rename(p: Inputs & { queued: () => void }) {
     return () => {
       live = false
       clearTimeout(timer)
-      void invoke("stop_file_view")
     }
   }, [paths, rules, sort, p.busy])
   useEffect(() => {

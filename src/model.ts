@@ -30,6 +30,7 @@ export type Selection = { files: Info[]; errors: string[] }
 export type Options = {
   operation:
     | { tool: "rename" }
+    | { tool: "metadata"; edit: import("./filetools/Metadata").MetadataEdit }
     | { tool: "archive"; edit: import("./filetools/Archive").ArchiveEdit }
     | { tool: "document"; edit: import("./documents/plan").Edit }
     | { tool: "pdf"; edit: import("./pdf/plan").Edit }

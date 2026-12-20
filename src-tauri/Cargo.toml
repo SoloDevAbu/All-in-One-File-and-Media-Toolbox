@@ -7,8 +7,11 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+kamadak-exif = "0.6"
+roxmltree = "0.21"
+crc32fast = "1"
 regex-lite = "0.1"
-time = { version = "0.3", default-features = false, features=["std"] }
+time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2", "aes-crypto"] }
 tar = { version = "0.4", default-features = false }
 flate2 = "1"

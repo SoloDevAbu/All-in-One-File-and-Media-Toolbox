@@ -10,7 +10,7 @@ pub use probe::{probe, Metadata};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-fn validate_path(path: &Path) -> Result<()> {
+pub(crate) fn validate_path(path: &Path) -> Result<()> {
     crate::files::validate(path, false)?;
     // FFmpeg's image2 demuxer can interpret numbered paths as sequences.
     ensure!(

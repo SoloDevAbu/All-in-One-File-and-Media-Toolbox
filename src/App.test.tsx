@@ -41,3 +41,26 @@ test("settings survive a remount", () => {
   render(<App />)
   expect(document.querySelector(".theme-Dark")).toBeTruthy()
 })
+test("file workspaces share selections and require native processing", async () => {
+  render(<App />)
+  fireEvent.click(screen.getByText("Archive Manager"))
+  const format = await screen.findByLabelText("Archive format")
+  fireEvent.change(format, { target: { value: "tar.gz" } })
+  expect(screen.queryByLabelText(/password/i)).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Test" }))
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Test integrity",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true)
+  fireEvent.change(screen.getByLabelText("Search all tools"), {
+    target: { value: "Bulk File Renamer" },
+  })
+  fireEvent.click(screen.getByText("Bulk File Renamer"))
+  fireEvent.click(await screen.findByText("Add rule"))
+  expect((screen.getByLabelText("Rule 2") as HTMLSelectElement).value).toBe(
+    "prefix",
+  )
+})

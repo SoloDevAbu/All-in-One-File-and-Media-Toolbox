@@ -3,6 +3,7 @@ use media_toolbox::archive::{Edit, Entry};
 
 #[derive(Default)]
 pub struct Views {
+    identities: Mutex<rename::PreviewCache>,
     preview: Mutex<Option<Arc<media_toolbox::rename::Preview>>>,
     cancel: Mutex<Arc<AtomicBool>>,
     entries: Mutex<Option<(u32, Arc<Vec<Entry>>)>>,
@@ -14,6 +15,7 @@ impl Views {
             .store(true, Ordering::Release);
         *self.entries.lock().unwrap() = None;
         *self.preview.lock().unwrap() = None;
+        *self.identities.lock().unwrap() = Default::default();
         cancel
     }
 }
@@ -114,9 +116,10 @@ pub async fn rename_preview(
             return Err("Select files again".into());
         }
     }
+    let mut cache = std::mem::take(&mut *app.state::<Views>().identities.lock().unwrap());
     let cancel = app.state::<Views>().begin();
     tauri::async_runtime::spawn_blocking(move || {
-        let plan = rename::preview(
+        let plan = rename::preview_incremental(
             paths,
             &rules,
             &sort,
@@ -124,6 +127,7 @@ pub async fn rename_preview(
                 cancel: &cancel,
                 progress: &|_| {},
             },
+            &mut cache,
         )
         .map_err(|e| e.to_string())?;
         let data = (
@@ -136,6 +140,7 @@ pub async fn rename_preview(
         if cancel.load(Ordering::Acquire) {
             return Err("Cancelled".into());
         }
+        *views.identities.lock().unwrap() = cache;
         *entry = Some(Arc::new(plan));
         Ok(data)
     })
@@ -240,6 +245,35 @@ pub async fn rename_commit(app: AppHandle, id: String, undo: bool) -> Result<(),
                 protected: Arc::default(),
             }])
             .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn metadata_view(
+    app: AppHandle,
+    path: PathBuf,
+) -> Result<media_toolbox::metadata::Report, String> {
+    if !app
+        .state::<Workspace>()
+        .inputs
+        .lock()
+        .unwrap()
+        .contains_key(&path)
+    {
+        return Err("Select a file first".into());
+    }
+    let cancel = app.state::<Views>().begin();
+    tauri::async_runtime::spawn_blocking(move || {
+        media_toolbox::metadata::inspect(
+            &path,
+            media_toolbox::metadata::extension(&path).unwrap_or(""),
+            &JobContext {
+                cancel: &cancel,
+                progress: &|_| {},
+            },
+        )
+        .map_err(|e| format!("{e:#}"))
     })
     .await
     .map_err(|e| e.to_string())?

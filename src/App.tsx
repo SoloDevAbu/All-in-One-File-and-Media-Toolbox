@@ -44,6 +44,8 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
+const loadMetadata = () => import("./filetools/Metadata")
+const Metadata = lazy(loadMetadata)
 const loadRename = () => import("./filetools/Rename")
 const Rename = lazy(loadRename)
 const loadArchive = () => import("./filetools/Archive")
@@ -59,6 +61,7 @@ const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
+  void loadMetadata()
   void loadRename()
   void loadArchive()
   void loadPDF()
@@ -497,6 +500,31 @@ export default function App() {
                   </p>
                 )}
               </>
+            ) : tool?.category === 7 ? (
+              <Suspense fallback={null}>
+                <Metadata
+                  key={tool.id}
+                  clean={tool.id === "metaclean"}
+                  files={files}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  busy={discovering}
+                  {...destination}
+                  submit={(edit) =>
+                    void submit(
+                      selected.map((f) => f.path),
+                      {
+                        operation: { tool: "metadata", edit },
+                        directory,
+                        report: false,
+                        overwrite: false,
+                        suffix: settings.suffix,
+                      },
+                    )
+                  }
+                />
+              </Suspense>
             ) : tool?.id === "rename" ? (
               <Suspense fallback={null}>
                 <Rename
@@ -654,8 +682,18 @@ export default function App() {
                   history={historyPage}
                   clear={() => clearJobs(historyPage)}
                   cancel={(id) => invoke("cancel", { id }).catch(fail)}
-                  retry={(job) =>
-                    submit(
+                  retry={(job) => {
+                    const op = job.options.operation
+                    if (op.tool === "archive")
+                      return go(
+                        op.edit.action === "create" ? "archive" : "extract",
+                      )
+                    if (op.tool === "metadata")
+                      return go(
+                        op.edit.action === "clear" ? "metaclean" : "metadata",
+                      )
+                    if (op.tool === "rename") return go("rename")
+                    return submit(
                       [job.source],
                       {
                         ...job.options,
@@ -664,7 +702,7 @@ export default function App() {
                       },
                       job.id,
                     )
-                  }
+                  }}
                 />
               </Suspense>
             )}

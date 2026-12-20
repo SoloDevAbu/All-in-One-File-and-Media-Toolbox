@@ -126,16 +126,11 @@ const Result = memo(function Result({ job }: { job: Job }) {
 function Retry({ job, retry }: { job: Job; retry: (job: Job) => void }) {
   const op = job.options.operation
   const [show, set] = useState(false)
-  if (op.tool === "rename")
+  if (op.tool === "archive" || op.tool === "rename" || op.tool === "metadata")
     return (
-      <small>Review the rename plan or recovery journal before retrying.</small>
-    )
-  if (op.tool === "archive")
-    return (
-      <small>
-        Reopen Archive Manager to review the selection and retry. Passwords are
-        never saved.
-      </small>
+      <button className="link" onClick={() => retry(job)}>
+        Review and retry
+      </button>
     )
   if (
     op.tool === "pdf" &&

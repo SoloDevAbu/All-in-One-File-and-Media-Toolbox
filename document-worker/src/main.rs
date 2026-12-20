@@ -82,6 +82,14 @@ fn run(req: Request) -> Result<Preview> {
             && req.source.metadata()?.len() <= 256 * MIB,
         "Choose a local file up to 256 MiB"
     );
+    if req.verify_package {
+        ensure!(
+            matches!(req.kind.as_str(), "docx" | "xlsx" | "pptx"),
+            "Unsupported Office package"
+        );
+        package::check(&req.source, &req.kind)?;
+        return Ok(Preview::default());
+    }
     if let Some(w) = &req.window {
         ensure!(
             w.query.len() <= 256 && w.offset <= 1_048_576,

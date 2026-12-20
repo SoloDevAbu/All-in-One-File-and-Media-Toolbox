@@ -34,6 +34,9 @@ pub enum Format {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Operation {
+    Metadata {
+        edit: Box<crate::metadata::Edit>,
+    },
     #[serde(skip_deserializing)]
     Rename {
         #[serde(skip)]
@@ -82,6 +85,13 @@ impl Options {
                     .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)),
             "Use up to 32 letters, digits, hyphens or underscores"
         );
+        if let Operation::Metadata { edit } = &self.operation {
+            edit.validate()?;
+            ensure!(
+                !self.overwrite && !self.report,
+                "Metadata jobs preserve originals"
+            );
+        }
         if let Operation::Archive { edit } = &self.operation {
             edit.validate()?;
             ensure!(
@@ -155,6 +165,7 @@ struct Convert(Format);
 
 pub fn registry(operation: Operation) -> Box<dyn Processor> {
     match operation {
+        Operation::Metadata { edit } => edit,
         Operation::Rename { edit } => edit,
         Operation::Archive { edit } => edit,
         Operation::Document { edit } => edit,
@@ -332,7 +343,11 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
             return crate::media::split(task, edit, ctx);
         }
     }
-    let tool = registry(task.options.operation.clone());
+    let mut operation = task.options.operation.clone();
+    if let Operation::Metadata { edit } = &mut operation {
+        edit.format = crate::metadata::extension(&task.source);
+    }
+    let tool = registry(operation);
     let dir = task
         .options
         .directory

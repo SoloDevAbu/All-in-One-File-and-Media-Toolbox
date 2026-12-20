@@ -160,6 +160,22 @@ fn worker(dir: &Path, req: Request, ctx: &JobContext) -> Result<Preview> {
     }
     Ok(serde_json::from_value(answer["preview"].take())?)
 }
+pub(crate) fn verify_package(path: &Path, kind: &str, ctx: &JobContext) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    worker(
+        dir.path(),
+        Request {
+            source: path.to_owned(),
+            kind: kind.into(),
+            edit: Edit::default(),
+            office: None,
+            window: None,
+            verify_package: true,
+        },
+        ctx,
+    )?;
+    Ok(())
+}
 fn run(
     path: &Path,
     mut edit: Edit,
@@ -203,6 +219,7 @@ fn run(
     let mut info = worker(
         dir,
         Request {
+            verify_package: false,
             source,
             edit,
             window,

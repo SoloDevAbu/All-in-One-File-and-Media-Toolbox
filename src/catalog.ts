@@ -504,6 +504,24 @@ export const tools = [
     color: "purple",
   },
   {
+    id: "metadata",
+    title: "Metadata Manager",
+    description:
+      "Inspect, edit and export EXIF, IPTC, XMP, audio, PDF and document tags.",
+    category: 7,
+    icon: Tags,
+    color: "purple",
+  },
+  {
+    id: "metaclean",
+    title: "Metadata Remover",
+    description:
+      "Remove location, camera and personal information from copies.",
+    category: 7,
+    icon: Eraser,
+    color: "blue",
+  },
+  {
     id: "rename",
     title: "Bulk File Renamer",
     description: "Rename files in batches with rules, numbers and templates.",
@@ -530,7 +548,6 @@ export const tools = [
 ] as const
 export type Tool = (typeof tools)[number]["id"]
 export const upcoming = [
-  { title: "Metadata Remover", category: 7, icon: Eraser, color: "blue" },
   { title: "Text Recognition", category: 8, icon: ScanText, color: "purple" },
 ]
 export const matches = (

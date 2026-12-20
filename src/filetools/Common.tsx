@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { desktop, type Info } from "../model"
 import FilesPanel from "../FilesPanel"
@@ -14,6 +14,26 @@ export type Inputs = {
 export type StudioProps = Inputs & DestinationProps
 export function Sources(p: Inputs) {
   const pick = (folder: boolean) => p.pick(folder, true)
+  useEffect(() => {
+    function keys(e: KeyboardEvent) {
+      if (!e.ctrlKey && !e.metaKey) return
+      if (e.key.toLowerCase() === "o") {
+        e.preventDefault()
+        pick(e.shiftKey)
+      }
+      if (e.key.toLowerCase() === "f") {
+        const field = document.querySelector<HTMLInputElement>(
+          ".ft input[type=search]",
+        )
+        if (field) {
+          e.preventDefault()
+          field.focus()
+        }
+      }
+    }
+    window.addEventListener("keydown", keys)
+    return () => window.removeEventListener("keydown", keys)
+  })
   return p.files.length ? (
     <FilesPanel
       {...p}

@@ -265,3 +265,61 @@ test("document workspaces are discoverable offline and gate native exports", asy
     ).toBeVisible()
   }
 })
+test("archive, rename and metadata settings remain usable offline", async ({
+  page,
+  context,
+}, info) => {
+  await page.goto("/")
+  await page.getByTitle("Archive Tools").click()
+  await page.getByText("Archive Manager", { exact: true }).click()
+  await context.setOffline(true)
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles(["src-tauri/icons/icon.png", "README.md"])
+  await expect(page.getByText("2 of 2 selected")).toBeVisible()
+  await page.getByLabel("Archive format").selectOption("gz")
+  await expect(page.getByText(/GZIP compresses a single file/)).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Create archive" }),
+  ).toBeDisabled()
+  await page.screenshot({ path: info.outputPath("archive.png") })
+  await page.getByRole("button", { name: "Extract", exact: true }).click()
+  await page.getByLabel("Expanded MiB").fill("256")
+  await expect(
+    page.getByRole("button", { name: "Browse contents" }),
+  ).toBeDisabled()
+  for (const name of [
+    "Bulk File Renamer",
+    "Metadata Manager",
+    "Metadata Remover",
+  ]) {
+    await page.getByLabel("Search all tools").fill(name)
+    await page.getByText(name, { exact: true }).click()
+    await expect(page.getByRole("heading", { name })).toBeVisible()
+    if (name.startsWith("Bulk")) {
+      await page.getByRole("button", { name: "Add rule" }).click()
+      await page.getByLabel("Rule 2", { exact: true }).selectOption("template")
+      await page.getByTitle("Move up").last().click()
+      await expect(page.getByLabel("Rule 1", { exact: true })).toHaveValue(
+        "template",
+      )
+      await page.getByRole("button", { name: "Undo", exact: true }).click()
+      await expect(page.getByLabel("Rule 1", { exact: true })).toHaveValue(
+        "number",
+      )
+      await page.screenshot({ path: info.outputPath("rename.png") })
+      await page.getByRole("button", { name: "Reset", exact: true }).click()
+      await expect(
+        page.getByRole("button", { name: "Review changes" }),
+      ).toBeDisabled()
+    } else {
+      await expect(page.getByLabel("Find metadata")).toBeVisible()
+      await page.keyboard.press("Control+f")
+      await expect(page.getByLabel("Find metadata")).toBeFocused()
+      await expect(page.locator(".ft-action")).toBeDisabled()
+      if (name === "Metadata Manager")
+        await page.screenshot({ path: info.outputPath("metadata.png") })
+    }
+  }
+})

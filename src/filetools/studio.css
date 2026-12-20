@@ -183,3 +183,37 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
+.ft-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ft-presets button {
+  font-size: 12px;
+  padding: 6px 10px;
+  height: auto;
+}
+.ft-presets [aria-pressed="true"],
+.ft-note {
+  background: var(--wash);
+  color: var(--accent);
+}
+.ft-note {
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 12px;
+}
+.ft-change {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 1fr auto 1fr;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.ft-change strong {
+  color: var(--accent);
+}
+.ft-summary > div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

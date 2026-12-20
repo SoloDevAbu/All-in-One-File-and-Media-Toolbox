@@ -87,6 +87,8 @@ pub struct Window {
 }
 #[derive(Serialize, Deserialize)]
 pub struct Request {
+    #[serde(default)]
+    pub verify_package: bool,
     pub source: PathBuf,
     pub kind: String,
     pub edit: Edit,

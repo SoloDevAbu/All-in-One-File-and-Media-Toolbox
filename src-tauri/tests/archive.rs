@@ -81,7 +81,7 @@ fn all_formats_and_passwords() -> anyhow::Result<()> {
             fs::read(if fmt == "gz" {
                 target.join("猫-out")
             } else {
-                target.join("sub/猫.txt")
+                target.join("sub").join("猫.txt")
             })?,
             b"content"
         );
@@ -118,6 +118,37 @@ fn hostile_and_oversized() -> anyhow::Result<()> {
         e.max_mib = 1;
         e.action = "extract".into();
         assert!(run(&path, e).is_err(), "{n}");
+        assert_eq!(root.read_dir()?.count(), 1);
+    }
+    Ok(())
+}
+#[test]
+fn tar_rejects_special_entries_and_pax_escape() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let path = root.join("test.tar");
+    for t in [
+        tar::EntryType::Symlink,
+        tar::EntryType::Link,
+        tar::EntryType::Char,
+        tar::EntryType::Regular,
+    ] {
+        let mut out = tar::Builder::new(fs::File::create(&path)?);
+        if t.is_file() {
+            out.append_pax_extensions([("path", &b"../outside"[..])])?;
+        }
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(t);
+        header.set_size(0);
+        if t.is_symlink() || t.is_hard_link() {
+            header.set_link_name("elsewhere")?;
+        }
+        out.append_data(&mut header, "file", std::io::empty())?;
+        out.finish()?;
+        drop(out);
+        let mut e = config("tar");
+        e.action = "extract".into();
+        assert!(run(&path, e).is_err());
         assert_eq!(root.read_dir()?.count(), 1);
     }
     Ok(())

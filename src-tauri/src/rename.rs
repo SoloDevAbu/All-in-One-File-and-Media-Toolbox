@@ -247,11 +247,24 @@ fn leaf(p: &Path) -> Result<&str> {
 fn folded(p: &Path) -> Result<PathBuf> {
     Ok(p.with_file_name(key(leaf(p)?)))
 }
+// Scoped to one open preview. Only carry forward file identities on rule edits.
+// Destination conflicts are always rescanned and execution reopens every source.
+#[derive(Default)]
+pub struct PreviewCache(HashMap<PathBuf, Identity>);
 pub fn preview(
+    paths: Vec<PathBuf>,
+    rules: &[Rule],
+    sort: &str,
+    ctx: &JobContext,
+) -> Result<Preview> {
+    preview_incremental(paths, rules, sort, ctx, &mut PreviewCache::default())
+}
+pub fn preview_incremental(
     mut paths: Vec<PathBuf>,
     rules: &[Rule],
     sort: &str,
     ctx: &JobContext,
+    cache: &mut PreviewCache,
 ) -> Result<Preview> {
     ensure!(
         !paths.is_empty() && paths.len() <= MAX_BATCH && !rules.is_empty() && rules.len() <= 32,
@@ -280,6 +293,7 @@ pub fn preview(
         _ => bail!("Unknown sort order"),
     }
     let sources: HashSet<_> = paths.iter().cloned().collect();
+    cache.0.retain(|path, _| sources.contains(path));
     let mut rows = Vec::new();
     let mut journal = Journal {
         id: token()?,
@@ -295,7 +309,13 @@ pub fn preview(
             error: String::new(),
         };
         let result = (|| -> Result<()> {
-            let identity = identify(&p)?;
+            let identity = if let Some(cached) = cache.0.get(&p) {
+                cached.clone()
+            } else {
+                let fresh = identify(&p)?;
+                cache.0.insert(p.clone(), fresh.clone());
+                fresh
+            };
             row.after = propose(&row.before, i, identity.modified, &compiled)?;
             let to = p.with_file_name(&row.after);
             if let Some(other) = destinations.insert(folded(&to)?, i) {
