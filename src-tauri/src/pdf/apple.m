@@ -172,30 +172,3 @@ bool tb_pdf_image(const uint8_t *bytes, size_t length, uint8_t *pixels, int w, i
         }
     } END(false)
 }
-
-void *tb_pdf_new(void) {
-    TRY { return (__bridge_retained void *)[[documentClass() alloc] init]; } END(NULL)
-}
-
-bool tb_pdf_append(void *out, const void *src, int number, int turn, double w, double h) {
-    TRY {
-        PDFPage *page;
-        if (number) {
-            page = [[doc(src) pageAtIndex:number - 1] copy];
-        } else {
-            page = [[NSClassFromString(@"PDFPage") alloc] init];
-            [page setBounds:CGRectMake(0, 0, w, h) forBox:kPDFDisplayBoxMediaBox];
-            [page setBounds:CGRectMake(0, 0, w, h) forBox:kPDFDisplayBoxCropBox];
-        }
-        if (!page) return false;
-        if (turn) page.rotation = (page.rotation + turn) % 360;
-        [doc(out) insertPage:page atIndex:doc(out).pageCount];
-        return true;
-    } END(false)
-}
-
-bool tb_pdf_save(const void *out, const char *path) {
-    TRY {
-        return [doc(out) writeToFile:[NSString stringWithUTF8String:path]];
-    } END(false)
-}

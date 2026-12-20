@@ -107,7 +107,7 @@ jobs:
             exit 1
           }
           cargo test --locked 2>&1 | tee ../reports/rust.log || {
-            tail -22 ../reports/rust.log | cut -c1-1200 | sed 's/^/::error::/'
+            tail -32 ../reports/rust.log | tr '\n' ' ' | cut -c1-4000 | sed 's/^/::error::/'
             exit 1
           }
       - name: Check the native webview and Rust bridge

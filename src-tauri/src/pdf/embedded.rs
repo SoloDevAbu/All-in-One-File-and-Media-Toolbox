@@ -2,21 +2,57 @@
 //! on a single page at its native pixel dimensions. Core Graphics then handles
 //! PDF filters, color spaces and transparency without rasterizing the source page.
 use super::*;
-use lopdf::{content::Content, dictionary, Document, ObjectId, Stream};
+use lopdf::{content::Content, dictionary, Document, Object, ObjectId, Stream};
 
-pub(super) struct Images {
-    doc: Document,
-    pages: Vec<ObjectId>,
+pub(super) struct Source {
+    pub(super) doc: Document,
+    pub(super) pages: Vec<ObjectId>,
 }
 
-impl Images {
+impl Source {
     pub fn load(path: &Path, password: &str) -> Result<Self> {
         let mut opts = lopdf::LoadOptions::with_password(password);
         opts.max_decompressed_size = Some(64 * 1024 * 1024);
-        let doc = Document::load_with_options(path, opts).context("Cannot extract PDF images")?;
-        ensure!(!doc.is_encrypted(), "Cannot read locked PDF images");
+        let doc = Document::load_with_options(path, opts).context("Cannot import PDF objects")?;
+        ensure!(!doc.is_encrypted(), "Cannot read locked PDF objects");
         let pages = doc.get_pages().into_values().collect();
         Ok(Self { doc, pages })
+    }
+    pub(super) fn dependencies(
+        &self,
+        part: &mut Document,
+        pages: &std::collections::HashMap<ObjectId, ObjectId>,
+    ) -> Result<()> {
+        for depth in 0..=64 {
+            let refs = part.traverse_objects(|obj| {
+                if let Object::Reference(id) = obj {
+                    if let Some(copy) = pages.get(id) {
+                        *id = *copy;
+                    } else if id.0 <= self.doc.max_id
+                        && self
+                            .doc
+                            .get_object(*id)
+                            .ok()
+                            .and_then(|v| v.type_name().ok())
+                            .is_some_and(|v| matches!(v, b"Page" | b"Pages" | b"Catalog"))
+                    {
+                        *obj = Object::Null;
+                    }
+                }
+            });
+            let mut done = true;
+            for next in refs {
+                if let std::collections::btree_map::Entry::Vacant(slot) = part.objects.entry(next) {
+                    ensure!(depth < 64, "PDF resource nesting exceeds limit");
+                    slot.insert(self.doc.get_object(next)?.clone());
+                    done = false;
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        Ok(())
     }
     pub fn extract(
         &self,
@@ -80,21 +116,7 @@ impl Images {
             );
             let root = isolated.add_object(dictionary! {"Type"=>"Catalog","Pages"=>parent});
             isolated.trailer.set("Root", root);
-            for depth in 0..=64 {
-                let mut done = true;
-                for next in isolated.traverse_objects(|_| {}) {
-                    if let std::collections::btree_map::Entry::Vacant(slot) =
-                        isolated.objects.entry(next)
-                    {
-                        ensure!(depth < 64, "Image resource nesting exceeds limit");
-                        slot.insert(self.doc.get_object(next)?.clone());
-                        done = false;
-                    }
-                }
-                if done {
-                    break;
-                }
-            }
+            self.dependencies(&mut isolated, &Default::default())?;
             isolated.renumber_objects();
             let mut bytes = Vec::new();
             isolated.save_to(&mut bytes)?;
@@ -118,7 +140,7 @@ mod tests {
             progress: &|_| {},
         };
         structure::images(&Edit::default(), &src, &album, &ctx)?;
-        let images = Images::load(&album, "")?;
+        let images = Source::load(&album, "")?;
         let mut count = 0;
         images.extract(0, |data, w, h| {
             assert_eq!((w, h), (40, 20));

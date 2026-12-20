@@ -7,6 +7,8 @@ mod backend;
 mod backend;
 use backend::Reader;
 #[cfg(any(test, target_os = "macos"))]
+mod assemble;
+#[cfg(any(test, target_os = "macos"))]
 mod embedded;
 mod export;
 mod structure;

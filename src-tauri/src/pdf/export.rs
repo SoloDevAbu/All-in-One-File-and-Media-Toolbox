@@ -43,7 +43,13 @@ impl Edit {
             (w, h)
         }
     }
-    fn compose(&self, docs: &[Reader], ctx: &JobContext, out: &Path) -> Result<usize> {
+    fn compose(
+        &self,
+        _input: &Path,
+        docs: &[Reader],
+        ctx: &JobContext,
+        out: &Path,
+    ) -> Result<usize> {
         let mut pages = self.pages.clone();
         if pages.is_empty() {
             for (file, d) in docs.iter().enumerate() {
@@ -57,6 +63,9 @@ impl Edit {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        assemble::write(_input, self, None, &pages, ctx, out)?;
+        #[cfg(not(target_os = "macos"))]
         backend::assemble(docs, &pages, self.size(), ctx, out)?;
         Ok(pages.len())
     }
@@ -98,7 +107,7 @@ impl Edit {
                     );
                     return Ok(format!("{} pages · UTF-8", selected.len()));
                 }
-                "merge" | "organize" | "extract" => self.compose(&docs, ctx, &out)?,
+                "merge" | "organize" | "extract" => self.compose(path, &docs, ctx, &out)?,
                 _ => {
                     note = structure::edit(self, path, &out, count, ctx)?;
                     count
@@ -209,8 +218,8 @@ pub fn multiple(task: &Task, edit: &Edit, ctx: &JobContext) -> Result<Output> {
     let doc = &docs[0];
     let groups = ranges(&edit.ranges, doc.count())?;
     #[cfg(target_os = "macos")]
-    let images = (edit.mode == "embedded")
-        .then(|| embedded::Images::load(&task.source, &edit.password.0))
+    let objects = matches!(edit.mode.as_str(), "embedded" | "split")
+        .then(|| embedded::Source::load(&task.source, &edit.password.0))
         .transpose()?;
     let mut batch = Batch::new(task)?;
     let groups = if edit.mode == "split" && !edit.individual {
@@ -231,6 +240,19 @@ pub fn multiple(task: &Task, edit: &Edit, ctx: &JobContext) -> Result<Output> {
                         turn: 0,
                     })
                     .collect();
+                #[cfg(target_os = "macos")]
+                assemble::write(
+                    &task.source,
+                    edit,
+                    objects.as_ref(),
+                    &pages,
+                    &JobContext {
+                        cancel: ctx.cancel,
+                        progress: &|_| {},
+                    },
+                    path,
+                )?;
+                #[cfg(not(target_os = "macos"))]
                 backend::assemble(
                     &docs,
                     &pages,
@@ -256,9 +278,9 @@ pub fn multiple(task: &Task, edit: &Edit, ctx: &JobContext) -> Result<Output> {
             }
             #[cfg(target_os = "macos")]
             "embedded" => {
-                images
+                objects
                     .as_ref()
-                    .context("Missing image source")?
+                    .context("Missing PDF source")?
                     .extract(start, |data, w, h| {
                         ctx.step(3 + (i * 92 / groups.len()) as u8)?;
                         batch.image(edit, backend::image(data, w, h)?)

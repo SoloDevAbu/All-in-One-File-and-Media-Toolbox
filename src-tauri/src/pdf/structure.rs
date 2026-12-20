@@ -163,7 +163,7 @@ pub fn images(edit: &Edit, path: &Path, out: &Path, ctx: &JobContext) -> Result<
     d.save(out)?;
     Ok(count)
 }
-fn inherited<'a>(d: &'a Document, mut id: ObjectId, key: &[u8]) -> Result<&'a Object> {
+pub(super) fn inherited<'a>(d: &'a Document, mut id: ObjectId, key: &[u8]) -> Result<&'a Object> {
     for _ in 0..64 {
         let dict = d.get_dictionary(id)?;
         if let Ok(o) = dict.get_deref(key, d) {

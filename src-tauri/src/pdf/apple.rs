@@ -11,7 +11,6 @@ use std::{
 type Handle = *mut c_void;
 extern "C" {
     fn tb_pdf_open(path: *const c_char, password: *const u8, length: usize) -> Handle;
-    fn tb_pdf_new() -> Handle;
     fn tb_pdf_release(doc: Handle);
     fn tb_pdf_count(doc: Handle) -> i32;
     fn tb_pdf_signed(doc: Handle) -> bool;
@@ -27,14 +26,12 @@ extern "C" {
         width: i32,
         height: i32,
     ) -> bool;
-    fn tb_pdf_append(out: Handle, src: Handle, number: i32, turn: i32, w: f64, h: f64) -> bool;
-    fn tb_pdf_save(out: Handle, path: *const c_char) -> bool;
 }
 
 pub(super) struct Reader(NonNull<c_void>);
 impl Drop for Reader {
     fn drop(&mut self) {
-        // One release for each retained handle from open or new.
+        // One release for each retained handle from open.
         unsafe { tb_pdf_release(self.handle()) }
     }
 }
@@ -139,41 +136,4 @@ pub(super) fn image(bytes: &[u8], width: i32, height: i32) -> Result<DynamicImag
         "Unable to decode embedded image"
     );
     Ok(img.into())
-}
-
-pub(super) fn assemble(
-    docs: &[Reader],
-    pages: &[Page],
-    size: (f32, f32),
-    ctx: &JobContext,
-    out: &Path,
-) -> Result<()> {
-    let dst = Reader(NonNull::new(unsafe { tb_pdf_new() }).context("Cannot create PDF")?);
-    for (i, p) in pages.iter().enumerate() {
-        ctx.step(5 + (i * 85 / pages.len()) as u8)?;
-        let src = &docs[p.file];
-        ensure!(
-            (0..=src.count()).contains(&p.page),
-            "Source page no longer exists"
-        );
-        ensure!(
-            unsafe {
-                tb_pdf_append(
-                    dst.handle(),
-                    src.handle(),
-                    p.page,
-                    p.turn.into(),
-                    size.0.into(),
-                    size.1.into(),
-                )
-            },
-            "Cannot copy PDF page"
-        );
-    }
-    let path = filename(out)?;
-    ensure!(
-        unsafe { tb_pdf_save(dst.handle(), path.as_ptr()) },
-        "Cannot save PDF"
-    );
-    Ok(())
 }
