@@ -243,6 +243,24 @@ jobs:
           compression-level: 0
           path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }}
           if-no-files-found: error
+      - name: Download the uploaded installer
+        uses: actions/download-artifact@v8
+        with:
+          name: installer-${{ matrix.target }}
+          path: ${{ runner.temp }}/delivered
+      - name: Verify delivery against the installed and tested binary
+        shell: python
+        run: |
+          import hashlib, os
+          from pathlib import Path
+          delivered, = (Path(os.environ["RUNNER_TEMP"]) / "delivered").iterdir()
+          expected = Path("performance/installer.sha256").read_text(encoding="utf-8").strip()
+          with delivered.open("rb") as binary:
+              actual = hashlib.file_digest(binary, "sha256").hexdigest()
+          if expected != f"{actual}  {delivered.name}":
+              raise SystemExit("Downloaded installer does not match tested artifact")
+          print("Verified delivery", actual)
+          delivered.unlink()
       - name: Measure production sizes and release workloads
         env:
           TARGET: ${{ matrix.target }}
@@ -258,7 +276,7 @@ jobs:
           # Record the production executable size before relinking with instrumentation.
           wc -c < "$release/media-toolbox$suffix" > performance/production-bytes.txt
           # Build all measurement binaries together, separately from the shipped app.
-          pnpm tauri build --target "$TARGET" --config scripts/ci-frontend.json --no-bundle --features native-smoke -- --locked --bin media-toolbox --example workload --example media_workload --example pdf_workload --example document_workload
+          pnpm tauri build --target "$TARGET" --config scripts/ci-frontend.json --no-bundle --features native-smoke -- --locked --bin media-toolbox --example workload --example media_workload --example pdf_workload --example document_workload --example file_workload
           extra=()
           if [[ "$FULL" == true ]]; then extra+=(--full); fi
           python bench/workloads.py "$release/examples/workload$suffix" performance/workloads.json "${extra[@]}"
@@ -276,6 +294,7 @@ jobs:
             tail -8 performance/documents.log | sed 's/^/::error::/'
             exit 1
           }
+          python bench/file_tools.py "$release/examples/file_workload$suffix" performance/file-tools.json "${extra[@]}"
       # Keep the PERF notice separate from individual workload annotations.
       - name: Enforce existing performance and size budgets
         env:
