@@ -1,4 +1,5 @@
 import {
+  ListOrdered,
   Sheet,
   Presentation,
   FilePlus2,
@@ -501,6 +502,14 @@ export const tools = [
     category: 4,
     icon: FileSearch,
     color: "purple",
+  },
+  {
+    id: "rename",
+    title: "Bulk File Renamer",
+    description: "Rename files in batches with rules, numbers and templates.",
+    category: 6,
+    icon: ListOrdered,
+    color: "orange",
   },
   {
     id: "archive",

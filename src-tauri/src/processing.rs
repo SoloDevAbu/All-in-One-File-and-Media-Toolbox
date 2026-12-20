@@ -34,14 +34,33 @@ pub enum Format {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Operation {
-    Archive { edit: Box<crate::archive::Edit> },
-    Document { edit: Box<crate::documents::Edit> },
-    Pdf { edit: Box<crate::pdf::Edit> },
+    #[serde(skip_deserializing)]
+    Rename {
+        #[serde(skip)]
+        edit: Box<crate::rename::Transaction>,
+    },
+    Archive {
+        edit: Box<crate::archive::Edit>,
+    },
+    Document {
+        edit: Box<crate::documents::Edit>,
+    },
+    Pdf {
+        edit: Box<crate::pdf::Edit>,
+    },
     Info,
-    Checksum { algorithm: Algorithm },
-    Convert { format: Format },
-    Image { edit: Box<Recipe> },
-    Media { edit: Box<crate::media::Media> },
+    Checksum {
+        algorithm: Algorithm,
+    },
+    Convert {
+        format: Format,
+    },
+    Image {
+        edit: Box<Recipe>,
+    },
+    Media {
+        edit: Box<crate::media::Media>,
+    },
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
@@ -136,6 +155,7 @@ struct Convert(Format);
 
 pub fn registry(operation: Operation) -> Box<dyn Processor> {
     match operation {
+        Operation::Rename { edit } => edit,
         Operation::Archive { edit } => edit,
         Operation::Document { edit } => edit,
         Operation::Pdf { edit } => edit,
@@ -281,6 +301,13 @@ fn publish(task: &Task, dir: &Path, ext: &str, mut stage: NamedTempFile) -> Resu
 
 pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     ctx.step(1)?;
+    if matches!(task.options.operation, Operation::Rename { .. }) {
+        let value = registry(task.options.operation.clone()).run(&task.source, ctx, None)?;
+        return Ok(Output {
+            value,
+            ..Default::default()
+        });
+    }
     if !matches!(task.options.operation, Operation::Convert { .. }) {
         validate(&task.source, false)?;
     }

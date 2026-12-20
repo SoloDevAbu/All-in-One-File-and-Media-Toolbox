@@ -44,6 +44,8 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
+const loadRename = () => import("./filetools/Rename")
+const Rename = lazy(loadRename)
 const loadArchive = () => import("./filetools/Archive")
 const ArchiveStudio = lazy(loadArchive)
 const loadDocuments = () => import("./documents/Studio")
@@ -57,6 +59,7 @@ const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
+  void loadRename()
   void loadArchive()
   void loadPDF()
   void loadDocuments()
@@ -291,7 +294,8 @@ export default function App() {
       ),
     )
 
-  const editing = !searching && tool && tool.category !== 6
+  const editing =
+    !searching && tool && (tool.category !== 6 || tool.id === "rename")
   const historyPage = page === "Processing History"
   return (
     <div
@@ -493,6 +497,20 @@ export default function App() {
                   </p>
                 )}
               </>
+            ) : tool?.id === "rename" ? (
+              <Suspense fallback={null}>
+                <Rename
+                  files={files}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  busy={discovering}
+                  queued={() => {
+                    remove()
+                    go("Processing Queue")
+                  }}
+                />
+              </Suspense>
             ) : tool?.category === 5 ? (
               <Suspense fallback={null}>
                 <ArchiveStudio

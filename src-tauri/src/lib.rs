@@ -7,3 +7,4 @@ pub mod pdf;
 pub mod portable;
 pub mod processing;
 pub mod queue;
+pub mod rename;

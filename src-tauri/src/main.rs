@@ -721,6 +721,7 @@ fn main() {
             let queue = Queue::new(move |job| {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
+                        Operation::Rename { .. } => "rename",
                         Operation::Archive { .. } => "archive",
                         Operation::Media { .. } => "media",
                         Operation::Pdf { .. } => "pdf",
@@ -788,6 +789,10 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            file_views::rename_preview,
+            file_views::rename_page,
+            file_views::rename_commit,
+            file_views::rename_history,
             file_views::archive_index,
             file_views::archive_page,
             file_views::stop_file_view,
@@ -831,6 +836,10 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        file_views::rename_preview,
+        file_views::rename_page,
+        file_views::rename_commit,
+        file_views::rename_history,
         file_views::archive_index,
         file_views::archive_page,
         file_views::stop_file_view,
