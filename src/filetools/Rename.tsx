@@ -160,7 +160,7 @@ export default function Rename(p: Inputs & { queued: () => void }) {
           icon={<Files />}
           title={
             plan
-              ? plan[1] + " changes · " + plan[2] + " conflicts"
+              ? `${plan[1]} change${plan[1] === 1 ? "" : "s"} · ${plan[2]} conflict${plan[2] === 1 ? "" : "s"}`
               : "Preview before renaming"
           }
         >

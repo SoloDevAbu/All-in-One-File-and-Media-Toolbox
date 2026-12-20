@@ -81,6 +81,9 @@
   color: var(--ink);
   font-weight: 400;
 }
+.ft select {
+  max-width: 100%;
+}
 .ft input[type="checkbox"] {
   accent-color: var(--accent);
 }
