@@ -153,3 +153,48 @@ fn tar_rejects_special_entries_and_pax_escape() -> anyhow::Result<()> {
     }
     Ok(())
 }
+#[test]
+fn cancel_active_extraction_reaps_worker_and_discards_staging() -> anyhow::Result<()> {
+    use std::sync::atomic::Ordering;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let src = root.join("large.bin");
+    fs::File::create(&src)?.set_len(8 << 20)?;
+    let mut edit = config("zip");
+    edit.members.push((src.clone(), PathBuf::new()));
+    let archive = run(&src, edit.clone())?;
+    edit.action = "extract".into();
+    edit.members.clear();
+    let cancel = AtomicBool::new(false);
+    let result = process(
+        &Task {
+            source: archive.clone(),
+            protected: Default::default(),
+            options: Options {
+                operation: Operation::Archive {
+                    edit: Box::new(edit),
+                },
+                directory: None,
+                suffix: "-copy".into(),
+                report: false,
+                overwrite: false,
+            },
+        },
+        &JobContext {
+            cancel: &cancel,
+            progress: &|p| {
+                if p >= 9 {
+                    cancel.store(true, Ordering::Release)
+                }
+            },
+        },
+    );
+    assert!(cancel.load(Ordering::Acquire));
+    assert!(result
+        .err()
+        .is_some_and(|e| e.to_string().contains("Cancelled")));
+    assert_eq!(root.read_dir()?.count(), 2);
+    assert_eq!(src.metadata()?.len(), 8 << 20);
+    fs::remove_file(archive)?;
+    Ok(())
+}

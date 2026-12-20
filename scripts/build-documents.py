@@ -21,6 +21,8 @@ staged.replace(runtime / binary)
 if sys.platform == "darwin":
     subprocess.run(["codesign", "--force", "--sign", "-", runtime / binary], check=True)
 
+# Keep a reference for every filename and the full text of every distinct notice.
+texts = {}
 with (runtime / "document-NOTICES.txt").open("w", encoding="utf-8") as out:
     for package in graph["packages"]:
         if not package["source"]:
@@ -30,8 +32,12 @@ with (runtime / "document-NOTICES.txt").open("w", encoding="utf-8") as out:
         root = Path(package["manifest_path"]).parent
         for path in sorted(root.iterdir()):
             if path.is_file() and path.name.upper().startswith(("COPYING", "LICENSE", "COPYRIGHT", "NOTICE")):
-                print(path.name, path.read_text(encoding="utf-8", errors="replace"), file=out)
+                text = path.read_text(encoding="utf-8", errors="replace")
+                number = texts.setdefault(text, len(texts) + 1)
+                print(f"{path.name} [{number}]", file=out)
         print(file=out)
+    for text, number in texts.items():
+        print(f"[{number}]\n{text}", file=out)
 print("Document worker bytes", (runtime / binary).stat().st_size)
 
 # A small OpenDocument slide deck for the native smoke feature only.

@@ -236,3 +236,12 @@ Build the release example alongside the existing measurement binaries with `--ex
 The driver times processor calls in milliseconds and reports archive MiB/s, sampled process-tree CPU seconds, peak RSS and peak volume free-space delta at 50 ms intervals. Volume deltas include other activity, sparse files can cost less physical space, and short jobs may finish between samples. Use a quiet runner. The new metrics are in file-tools.json alongside all previous suites. Existing startup, process tree and production size gates still use the original references.
 
 Before Phase 5, [main after #8](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/50627566062) measured Windows x64 at 626.594 ms startup, 132.563 MiB idle and 310,721,046 installer bytes. Apple Silicon was 4,095.752 ms, 207.343 MiB and 6,282,825 bytes. The latter already exceeded the 3,999,421-byte installer ceiling. Compare fresh runs on similar hosts and report new growth separately. The workflow downloads the uploaded installer and checks its name and SHA-256 against the locally installed or mounted binary package.
+### Linux development measurements
+
+A shared x86-64 Cloud run with the isolated archive worker and synthetic PNGs measured the following processor calls. These elapsed times are observations, not UI latency guarantees. The sample interval can miss short-lived children.
+
+| Files | Create ZIP ms | Browse ms | Extract ms | Plan ms | Rename ms | Undo ms | Cancel and roll back ms | Inspect ms | Edit ms | Clean and verify ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 298.8 | 44.1 | 257.8 | 99.9 | 450.9 | 694.0 | 294.5 | 163.2 | 7,498.8 | 7,610.9 |
+
+Peak sampled process-tree RSS was 22.3 MiB with 9.06 sampled CPU seconds and 120.8 MiB peak volume delta. The separate 2 GiB + 1 byte stream produced 367.6 MiB/s creation and 306.5 MiB/s extraction with 8.2 MiB peak sampled RSS. Cancelling extraction and discarding its staging folder took 47.4 ms. Zero-filled input compresses unusually well. Do not project these rates onto arbitrary data or other hosts.

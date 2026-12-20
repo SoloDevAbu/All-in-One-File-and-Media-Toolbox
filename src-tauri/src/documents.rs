@@ -47,7 +47,7 @@ fn kind(path: &Path) -> String {
     }
 }
 #[cfg(windows)]
-mod job {
+pub(crate) mod job {
     use super::*;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::{
@@ -160,22 +160,6 @@ fn worker(dir: &Path, req: Request, ctx: &JobContext) -> Result<Preview> {
     }
     Ok(serde_json::from_value(answer["preview"].take())?)
 }
-pub(crate) fn verify_package(path: &Path, kind: &str, ctx: &JobContext) -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    worker(
-        dir.path(),
-        Request {
-            source: path.to_owned(),
-            kind: kind.into(),
-            edit: Edit::default(),
-            office: None,
-            window: None,
-            verify_package: true,
-        },
-        ctx,
-    )?;
-    Ok(())
-}
 fn run(
     path: &Path,
     mut edit: Edit,
@@ -219,7 +203,6 @@ fn run(
     let mut info = worker(
         dir,
         Request {
-            verify_package: false,
             source,
             edit,
             window,
@@ -367,6 +350,16 @@ pub fn self_check() -> Result<()> {
         },
         &ctx,
     )?;
+    // Verify the installed worker's archive pipe using the actual ZIP-based document.
+    let archive = crate::archive::Edit {
+        action: "test".into(),
+        format: "zip".into(),
+        level: 1,
+        max_entries: 100,
+        max_mib: 16,
+        ..Default::default()
+    };
+    archive.run(&files[0], &ctx, None)?;
     let result = view(Some(&files[0]), Edit::default(), Window::default(), &ctx)?;
     ensure!(
         result["preview"]["words"] == 3,

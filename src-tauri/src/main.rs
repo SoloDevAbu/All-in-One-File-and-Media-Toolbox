@@ -9,6 +9,7 @@ use media_toolbox::{
     queue::Queue,
 };
 use rfd::AsyncFileDialog;
+mod assets;
 mod discovery;
 mod file_views;
 mod pdf_bridge;
@@ -865,7 +866,7 @@ fn main() {
         cancel,
         configure
     ]);
-    builder
-        .run(tauri::generate_context!())
-        .expect("Tauri failed");
+    let mut context = tauri::generate_context!();
+    assets::install(&mut context);
+    builder.run(context).expect("Tauri failed");
 }

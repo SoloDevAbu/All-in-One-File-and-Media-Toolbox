@@ -141,7 +141,7 @@ pub fn inspect(p: &Path, ext: &str, ctx: &JobContext) -> Result<Report> {
             }
             r.note="Replaces PDF Info and removes linked XMP. Signed and protected PDFs cannot be edited here. Embedded content and annotations remain.".into();
         }
-        "docx" | "xlsx" | "pptx" => office::read(p, ext, &mut r)?,
+        "docx" | "xlsx" | "pptx" => office::read(p, ext, &mut r, ctx)?,
         "" => r.note = "Only file properties are available for this format.".into(),
         _ => tracks::read(p, &mut r, ctx, ext)?,
     }

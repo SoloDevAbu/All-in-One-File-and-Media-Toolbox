@@ -3,40 +3,14 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{DynamicImage, ImageFormat};
 use serde::Serialize;
 use std::{
-    fs::{self, File},
+    fs::File,
     io::{BufReader, Cursor, Read, Seek},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
 
-pub const MAX_BATCH: usize = 16_384;
+pub use crate::portable::{validate, MAX_BATCH};
 pub const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
-
-pub fn validate(path: &Path, directory: bool) -> Result<()> {
-    ensure!(path.is_absolute(), "Choose an absolute local path");
-    #[cfg(windows)]
-    if let Some(std::path::Component::Prefix(p)) = path.components().next() {
-        use std::path::Prefix;
-        ensure!(
-            matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)),
-            "Choose a local drive"
-        );
-    }
-    let meta = fs::symlink_metadata(path).context("Path is no longer available")?;
-    ensure!(
-        if directory {
-            meta.is_dir()
-        } else {
-            meta.is_file()
-        },
-        "Choose a regular local file or folder, not a link"
-    );
-    ensure!(
-        path.canonicalize()? == path,
-        "Path changed. Select it again."
-    );
-    Ok(())
-}
 
 pub fn selected(path: &Path, directory: bool) -> Result<PathBuf> {
     ensure!(!path.is_symlink(), "Symbolic links are unsupported");

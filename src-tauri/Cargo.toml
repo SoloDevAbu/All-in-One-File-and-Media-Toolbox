@@ -10,12 +10,9 @@ tauri-build = { version = "2", features = [] }
 kamadak-exif = "0.6"
 roxmltree = "0.21"
 crc32fast = "1"
+flate2 = "1"
 regex-lite = "0.1"
 time = { version = "0.3", default-features = false, features = ["std", "parsing"] }
-zip = { version = "9.10", default-features = false, features = ["deflate-flate2", "aes-crypto"] }
-tar = { version = "0.4", default-features = false }
-flate2 = "1"
-sevenz-rust2 = { version = "0.28", default-features = false, features = ["compress", "aes256"] }
 unicode-normalization = "0.1"
 lopdf = { version = "=0.48.0", default-features = false }
 zeroize = "1"
@@ -46,7 +43,7 @@ fs2 = "0.4"
 font8x8 = "0.3"
 same-file = "1"
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
-# The installer compresses the assets. Avoid a second decompressor in the app.
+# Reuse flate2 for desktop scripts and styles instead of a second Brotli implementation.
 tauri = { version = "2", default-features = false, features = ["wry", "x11", "dbus", "common-controls-v6", "protocol-asset"] }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -64,6 +61,8 @@ webview2-com = "0.39"
 windows-core = "0.62"
 
 [dev-dependencies]
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
+tar = { version = "0.4", default-features = false }
 png = "0.18"
 
 [features]

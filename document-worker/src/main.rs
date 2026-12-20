@@ -1,7 +1,12 @@
 //! Short-lived offline document worker. Its parent owns the private working
 //! directory, process deadline, cancellation, destination and publication.
+mod archive;
+mod file_protocol;
+mod file_worker;
 mod office;
 mod package;
+#[path = "paths.rs"]
+mod portable;
 mod protocol;
 mod sheets;
 mod text;
@@ -82,14 +87,6 @@ fn run(req: Request) -> Result<Preview> {
             && req.source.metadata()?.len() <= 256 * MIB,
         "Choose a local file up to 256 MiB"
     );
-    if req.verify_package {
-        ensure!(
-            matches!(req.kind.as_str(), "docx" | "xlsx" | "pptx"),
-            "Unsupported Office package"
-        );
-        package::check(&req.source, &req.kind)?;
-        return Ok(Preview::default());
-    }
     if let Some(w) = &req.window {
         ensure!(
             w.query.len() <= 256 && w.offset <= 1_048_576,
@@ -145,6 +142,9 @@ fn main() {
         if libc::setrlimit(libc::RLIMIT_AS, &cap) != 0 {
             std::process::exit(1);
         }
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--file-job")) {
+        return file_worker::main();
     }
     let result = (|| -> Result<Preview> {
         let req = serde_json::from_reader(fs::File::open("request.json")?.take(64 * 1024))?;

@@ -6,9 +6,8 @@ import subprocess
 root = Path(__file__).resolve().parents[1] / "src-tauri"
 packages = json.loads(subprocess.check_output(
     ["cargo", "metadata", "--format-version", "1", "--locked"], cwd=root))["packages"]
-names = set("""kamadak-exif roxmltree crc32fast regex-lite time zip tar flate2 sevenz-rust2
-    unicode-normalization cmov cfg_aliases constant_time_eq ctutils filetime hmac
-    lzma-rust2 mutate_once nix pbkdf2 typed-path zeroize_derive""".split())
+# Worker dependencies are inventoried separately by build-documents.py.
+names = set("kamadak-exif mutate_once roxmltree crc32fast regex-lite time unicode-normalization".split())
 texts = {}
 rows = []
 for package in packages:
