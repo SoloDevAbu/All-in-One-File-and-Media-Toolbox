@@ -1,7 +1,11 @@
 import { fireEvent, render, screen, cleanup } from "@testing-library/react"
-import { afterEach, expect, test } from "vitest"
+import { afterAll, afterEach, expect, test, vi } from "vitest"
 import App, { mergeFiles } from "./App"
 import { browserFiles, validSettings, defaults, size } from "./model"
+
+// Browser-mode App preloads lazy workspaces for offline use. Let Vite finish
+// their CSS imports before jsdom is torn down, including on busy builders.
+afterAll(() => vi.dynamicImportSettled())
 
 afterEach(() => {
   cleanup()

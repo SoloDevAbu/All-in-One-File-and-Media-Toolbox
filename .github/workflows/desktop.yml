@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "23 4 * * 1"
 
+# Each non-PR run gets a unique group, including manual and weekly runs.
+concurrency:
+  group: desktop-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -31,6 +36,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -47,6 +54,7 @@ jobs:
           mkdir -p reports
           pnpm test --reporter=default --reporter=junit --outputFile.junit=reports/frontend.xml
           pnpm build
+          node scripts/ci-frontend.mjs record
           pnpm test:e2e
       - name: Restore verified media runtime
         id: runtime
@@ -54,6 +62,11 @@ jobs:
         with:
           path: src-tauri/runtime
           key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/build-avif.sh','scripts/avif.c','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
+      - name: Reject partial media cache matches
+        if: steps.runtime.outputs.cache-matched-key && steps.runtime.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::Unexpected media cache prefix match. Review the cache key before packaging."
+          exit 1
       - name: Set up the UCRT media toolchain
         if: runner.os == 'Windows' && steps.runtime.outputs.cache-hit != 'true'
         uses: msys2/setup-msys2@v2
@@ -83,14 +96,30 @@ jobs:
             tail -8 reports/media.log | sed 's/^/::error::/'
             exit 1
           }
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Recheck media build configuration before reuse
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess, sys
+          runtime = Path("src-tauri/runtime").resolve()
+          for tool in ("ffmpeg", "ffprobe"):
+              exe = runtime / (tool + (".exe" if sys.platform == "win32" else ""))
+              version = subprocess.check_output([exe, "-version"], text=True)
+              if "--disable-network" not in version or any(flag in version for flag in
+                      ("--enable-gpl", "--enable-nonfree", "--enable-version3")):
+                  raise SystemExit("Unexpected media build flags")
+              if tool == "ffmpeg" and version.strip() != (runtime / "BUILD.txt").read_text().strip():
+                  raise SystemExit("Media runtime and build record disagree")
       - uses: actions/cache/save@v5
         if: steps.runtime.outputs.cache-hit != 'true'
         with:
           path: src-tauri/runtime
           key: ${{ steps.runtime.outputs.cache-primary-key }}
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
+      - name: Test workflow helpers
+        run: python scripts/test-workflow.py
       - name: Prepare platform PDF runtime and license notices
         run: python scripts/pdf-runtime.py
       - name: Build and independently verify the document worker
@@ -126,19 +155,20 @@ jobs:
           }
       - name: Check the native webview and Rust bridge
         run: |
-          pnpm tauri build --debug --no-bundle --features native-smoke
+          pnpm tauri build --config scripts/ci-frontend.json --debug --no-bundle --features native-smoke -- --locked
           pnpm test:native
       - name: Upload screenshots and test results
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: checks-${{ matrix.target }}
+          retention-days: ${{ github.event_name == 'pull_request' && 14 || github.event_name == 'push' && 30 || 90 }}
           path: |
             reports/
             test-results/
             playwright-report/
       - name: Package release
-        run: pnpm tauri build --config src-tauri/media.conf.json --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
+        run: pnpm tauri build --config src-tauri/media.conf.json --config scripts/ci-frontend.json --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
       - name: Install Windows package and verify x64 executable
         if: runner.os == 'Windows'
         shell: pwsh
@@ -194,9 +224,23 @@ jobs:
             exit 1
           fi
           env PATH=/usr/bin:/bin "$executable" --verify-bundled-media
+      - name: Fingerprint the verified installer
+        shell: python
+        run: |
+          import hashlib
+          from pathlib import Path
+          folder = Path("src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}")
+          installer, = folder.glob("*.${{ matrix.extension }}")
+          with installer.open("rb") as binary:
+              digest = hashlib.file_digest(binary, "sha256").hexdigest()
+          Path("performance").mkdir(exist_ok=True)
+          Path("performance/installer.sha256").write_text(f"{digest}  {installer.name}\n", encoding="utf-8")
+          print("Verified installer SHA-256", digest)
       - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.target }}
+          retention-days: ${{ github.event_name == 'pull_request' && 14 || github.event_name == 'push' && 30 || 90 }}
+          compression-level: 0
           path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/*.${{ matrix.extension }}
           if-no-files-found: error
       - name: Measure production sizes and release workloads
@@ -213,8 +257,8 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
           # Record the production executable size before relinking with instrumentation.
           wc -c < "$release/media-toolbox$suffix" > performance/production-bytes.txt
-          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target "$TARGET" --example workload --example media_workload --example pdf_workload --example document_workload --features custom-protocol
-          pnpm tauri build --target "$TARGET" --no-bundle --features native-smoke
+          # Build all measurement binaries together, separately from the shipped app.
+          pnpm tauri build --target "$TARGET" --config scripts/ci-frontend.json --no-bundle --features native-smoke -- --locked --bin media-toolbox --example workload --example media_workload --example pdf_workload --example document_workload
           extra=()
           if [[ "$FULL" == true ]]; then extra+=(--full); fi
           python bench/workloads.py "$release/examples/workload$suffix" performance/workloads.json "${extra[@]}"
@@ -242,4 +286,5 @@ jobs:
         if: always()
         with:
           name: performance-${{ matrix.target }}
+          retention-days: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 30 || 90 }}
           path: performance/
