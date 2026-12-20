@@ -502,15 +502,25 @@ export const tools = [
     icon: FileSearch,
     color: "purple",
   },
-] as const
-export type Tool = (typeof tools)[number]["id"]
-export const upcoming = [
   {
+    id: "archive",
+    title: "Archive Manager",
+    description: "Create ZIP, TAR, GZIP, TAR.GZ and 7z archives.",
+    category: 5,
+    icon: Archive,
+    color: "purple",
+  },
+  {
+    id: "extract",
     title: "Archive Extractor",
+    description: "Browse, verify and extract individual files or folders.",
     category: 5,
     icon: FileArchive,
     color: "green",
   },
+] as const
+export type Tool = (typeof tools)[number]["id"]
+export const upcoming = [
   { title: "Metadata Remover", category: 7, icon: Eraser, color: "blue" },
   { title: "Text Recognition", category: 8, icon: ScanText, color: "purple" },
 ]

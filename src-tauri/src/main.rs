@@ -10,6 +10,7 @@ use media_toolbox::{
 };
 use rfd::AsyncFileDialog;
 mod discovery;
+mod file_views;
 mod pdf_bridge;
 mod updates;
 use discovery::{Discovery, Selection};
@@ -405,8 +406,8 @@ fn cancel(state: State<Workspace>, id: u64) {
 #[tauri::command]
 async fn submit(
     state: State<'_, Workspace>,
-    paths: Vec<PathBuf>,
-    options: Options,
+    mut paths: Vec<PathBuf>,
+    mut options: Options,
     retry_id: Option<u64>,
 ) -> Result<(), String> {
     if paths.is_empty() || paths.len() > MAX_BATCH {
@@ -457,6 +458,19 @@ async fn submit(
     } else {
         Arc::default()
     };
+    if let Operation::Archive { edit } = &mut options.operation {
+        if edit.action == "create" {
+            for p in &paths {
+                edit.members.push((
+                    p.clone(),
+                    inputs.get(p).ok_or("Reselect archive inputs")?.clone(),
+                ));
+            }
+            paths.truncate(1);
+        } else if paths.len() != 1 {
+            return Err("Open one archive at a time".into());
+        }
+    }
     let tasks = paths
         .into_iter()
         .enumerate()
@@ -669,6 +683,7 @@ fn main() {
     }
     let builder = tauri::Builder::default()
         .manage(pdf_bridge::Views::default())
+        .manage(file_views::Views::default())
         .register_uri_scheme_protocol("pdfview", |context, request| {
             let data = context
                 .app_handle()
@@ -706,6 +721,7 @@ fn main() {
             let queue = Queue::new(move |job| {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
+                        Operation::Archive { .. } => "archive",
                         Operation::Media { .. } => "media",
                         Operation::Pdf { .. } => "pdf",
                         Operation::Document { .. } => "document",
@@ -772,6 +788,9 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            file_views::archive_index,
+            file_views::archive_page,
+            file_views::stop_file_view,
             document_view,
             pdf_bridge::pdf_clear,
             pdf_bridge::pdf_abort,
@@ -812,6 +831,9 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        file_views::archive_index,
+        file_views::archive_page,
+        file_views::stop_file_view,
         document_view,
         pdf_bridge::pdf_clear,
         pdf_bridge::pdf_abort,

@@ -1,0 +1,180 @@
+.ft {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 34%);
+  align-items: start;
+  gap: 18px;
+}
+.ft-main,
+.ft-options,
+.ft-block {
+  display: grid;
+  min-width: 0;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ft .panel {
+  margin: 0;
+}
+.ft-summary {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  background: linear-gradient(120deg, var(--wash), var(--hero));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+}
+.ft-summary > span {
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  width: 50px;
+  height: 50px;
+  flex: none;
+  color: var(--accent);
+}
+.ft-summary svg {
+  width: 26px;
+  height: 26px;
+}
+.ft-summary strong {
+  font-size: 16px;
+  letter-spacing: -0.03em;
+}
+.ft small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ft .segments {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 4px;
+  flex-wrap: wrap;
+}
+.ft .segments button {
+  flex: 1;
+  font-size: 13px;
+  white-space: nowrap;
+  padding: 6px 8px;
+}
+.ft .segments [aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: 0 1px 4px #1d204315;
+}
+.ft label:not(.row) {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 560;
+  min-width: 0;
+}
+.ft :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-weight: 400;
+}
+.ft input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.ft-options h2,
+.ft h3 {
+  font-size: 15px;
+  font-weight: 660;
+}
+.ft-options hr {
+  border-color: var(--line);
+}
+.ft .ft-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.ft-scroll {
+  max-height: 320px;
+  min-height: 48px;
+  overflow: auto;
+  contain: layout paint;
+}
+.ft-row {
+  position: absolute;
+  width: 100%;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.ft-row :is(span, small, strong) {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+}
+.ft-row span {
+  flex: 1;
+}
+.ft-row svg {
+  color: var(--accent);
+  width: 16px;
+}
+.ft [role="alert"],
+.ft .ft-warn {
+  color: light-dark(#ac3228, #ff9a91);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ft .ft-rule {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.ft .ft-rule .row {
+  gap: 6px;
+}
+.ft .ft-rule button {
+  padding: 3px;
+}
+.ft .ft-rule button:hover {
+  color: var(--accent);
+}
+.ft .fileHead {
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.ft .drop {
+  min-height: 205px;
+  flex-wrap: wrap;
+  height: auto;
+}
+.ft .fileList {
+  max-height: 25vh;
+}
+.ft .actions,
+.ft .row {
+  flex-wrap: wrap;
+}
+.ft .file {
+  flex-wrap: nowrap;
+}
+.ft .link {
+  font-size: 13px;
+}
+.ft .ft-action {
+  width: 100%;
+  min-height: 40px;
+}
+@media (max-width: 1060px) {
+  .ft {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

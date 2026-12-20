@@ -126,6 +126,13 @@ const Result = memo(function Result({ job }: { job: Job }) {
 function Retry({ job, retry }: { job: Job; retry: (job: Job) => void }) {
   const op = job.options.operation
   const [show, set] = useState(false)
+  if (op.tool === "archive")
+    return (
+      <small>
+        Reopen Archive Manager to review the selection and retry. Passwords are
+        never saved.
+      </small>
+    )
   if (
     op.tool === "pdf" &&
     (op.edit.mode === "protect" ||

@@ -88,7 +88,8 @@ impl Queue {
         if tasks.iter().any(|t| {
             matches!(
                 t.options.operation,
-                Operation::Pdf { .. }
+                Operation::Archive { .. }
+                    | Operation::Pdf { .. }
                     | Operation::Document { .. }
                     | Operation::Convert { .. }
                     | Operation::Image { .. }
@@ -102,6 +103,10 @@ impl Queue {
             // Only unsuccessful terminal updates need the plan for retry. Keep credentials
             // inside Task even while a client is slow to drain updates.
             let mut options = task.options.clone();
+            if let Operation::Archive { edit } = &mut options.operation {
+                edit.password = Default::default();
+                edit.members.clear();
+            }
             if let Operation::Pdf { edit } = &mut options.operation {
                 **edit = crate::pdf::Edit {
                     mode: edit.mode.clone(),
@@ -228,7 +233,8 @@ impl State {
         }
         let image = matches!(
             self.waiting.front()?.task.options.operation,
-            Operation::Pdf { .. }
+            Operation::Archive { .. }
+                | Operation::Pdf { .. }
                 | Operation::Document { .. }
                 | Operation::Convert { .. }
                 | Operation::Image { .. }
@@ -243,7 +249,7 @@ impl State {
         let front = self.waiting.front()?;
         if matches!(
             front.task.options.operation,
-            Operation::Pdf { .. } | Operation::Document { .. }
+            Operation::Archive { .. } | Operation::Pdf { .. } | Operation::Document { .. }
         ) {
             if !self.media.is_empty() {
                 return None;

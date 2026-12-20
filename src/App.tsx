@@ -44,6 +44,8 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
+const loadArchive = () => import("./filetools/Archive")
+const ArchiveStudio = lazy(loadArchive)
 const loadDocuments = () => import("./documents/Studio")
 const DocumentStudio = lazy(loadDocuments)
 const loadPDF = () => import("./pdf/Studio")
@@ -55,6 +57,7 @@ const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
+  void loadArchive()
   void loadPDF()
   void loadDocuments()
   void loadMedia()
@@ -490,6 +493,31 @@ export default function App() {
                   </p>
                 )}
               </>
+            ) : tool?.category === 5 ? (
+              <Suspense fallback={null}>
+                <ArchiveStudio
+                  key={tool.id}
+                  extract={tool.id === "extract"}
+                  files={files}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  busy={discovering}
+                  {...destination}
+                  submit={(edit) =>
+                    void submit(
+                      selected.map((f) => f.path),
+                      {
+                        operation: { tool: "archive", edit },
+                        directory,
+                        report: false,
+                        overwrite: false,
+                        suffix: settings.suffix,
+                      },
+                    )
+                  }
+                />
+              </Suspense>
             ) : tool?.category === 0 ? (
               <Suspense fallback={null}>
                 <Editor

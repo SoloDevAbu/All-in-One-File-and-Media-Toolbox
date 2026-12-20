@@ -135,15 +135,23 @@ export function applyJobs(jobs: Job[], more: boolean) {
       // PDF recipes can contain thousands of pages and private metadata.
       const op = job.options.operation
       const options =
-        op.tool === "pdf"
+        op.tool === "archive"
           ? {
               ...job.options,
               operation: {
                 ...op,
-                edit: { mode: op.edit.mode } as typeof op.edit,
+                edit: { ...op.edit, password: undefined, selected: [] },
               },
             }
-          : job.options
+          : op.tool === "pdf"
+            ? {
+                ...job.options,
+                operation: {
+                  ...op,
+                  edit: { mode: op.edit.mode } as typeof op.edit,
+                },
+              }
+            : job.options
       completed.push({ ...job, options, id: stamp++ })
     }
   }

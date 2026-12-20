@@ -36,6 +36,8 @@ test("bundled dashboard and file selection work offline", async ({
     page.getByText("Document Converter", { exact: true }),
   ).toBeVisible()
   await page.getByTitle("Archive Tools").click()
+  await expect(page.getByText("Archive Extractor")).toBeVisible()
+  await page.getByTitle("OCR & AI Tools").click()
   await expect(page.getByText("Coming soon")).toBeVisible()
   await page.getByLabel("Search all tools").fill("webp")
   await page.getByText("Image Converter").click()

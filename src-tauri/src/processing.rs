@@ -34,6 +34,7 @@ pub enum Format {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Operation {
+    Archive { edit: Box<crate::archive::Edit> },
     Document { edit: Box<crate::documents::Edit> },
     Pdf { edit: Box<crate::pdf::Edit> },
     Info,
@@ -62,6 +63,13 @@ impl Options {
                     .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)),
             "Use up to 32 letters, digits, hyphens or underscores"
         );
+        if let Operation::Archive { edit } = &self.operation {
+            edit.validate()?;
+            ensure!(
+                !self.overwrite && !self.report,
+                "Archive jobs preserve originals"
+            );
+        }
         if let Operation::Document { edit } = &self.operation {
             edit.validate()?;
             ensure!(!self.overwrite, "Document jobs preserve originals");
@@ -128,6 +136,7 @@ struct Convert(Format);
 
 pub fn registry(operation: Operation) -> Box<dyn Processor> {
     match operation {
+        Operation::Archive { edit } => edit,
         Operation::Document { edit } => edit,
         Operation::Pdf { edit } => edit,
         Operation::Media { edit } => edit,
@@ -276,6 +285,11 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
         validate(&task.source, false)?;
     }
     task.options.validate()?;
+    if let Operation::Archive { edit } = &task.options.operation {
+        if edit.action == "extract" {
+            return edit.extract(task, ctx);
+        }
+    }
     if let Operation::Document { edit } = &task.options.operation {
         if edit.multiple() {
             return crate::documents::multiple(task, edit, ctx);
@@ -351,6 +365,16 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     if let Operation::Pdf { edit } = &task.options.operation {
         for p in &edit.extra {
             input_bytes += p.metadata()?.len();
+        }
+    }
+    if let Operation::Archive { edit } = &task.options.operation {
+        if edit.action == "create" {
+            input_bytes = edit
+                .members
+                .iter()
+                .filter_map(|(p, _)| p.metadata().ok())
+                .map(|m| m.len())
+                .sum();
         }
     }
     let output_bytes = path
