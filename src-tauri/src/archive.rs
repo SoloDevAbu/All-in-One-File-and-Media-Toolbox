@@ -6,7 +6,7 @@ use crate::{
     processing::{JobContext, Output, Processor, Task},
 };
 use anyhow::{bail, Context, Result};
-use std::{fs, path::Path};
+use std::path::Path;
 use tempfile::NamedTempFile;
 impl Processor for Edit {
     fn extension(&self) -> Option<&'static str> {
@@ -76,7 +76,7 @@ impl Edit {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            builder.permissions(fs::Permissions::from_mode(0o700));
+            builder.permissions(std::fs::Permissions::from_mode(0o700));
         }
         let dir = builder.prefix(".toolbox-").tempdir_in(parent)?;
         let root = dir.path().canonicalize()?;
