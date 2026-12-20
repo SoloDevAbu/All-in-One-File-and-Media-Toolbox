@@ -6,7 +6,8 @@ import { lstatSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 const stamp = "node_modules/.toolbox-frontend"
-const platform = { darwin: "macos", win32: "windows" }[process.platform] ?? process.platform
+// Tauri exports the OS field of the Rust target triple (e.g. aarch64-apple-darwin).
+const platform = process.platform === "win32" ? "windows" : process.platform
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim()
 const hash = createHash("sha256")
 
@@ -23,8 +24,11 @@ function include(path) {
 
 const mode = process.argv[2]
 if (!["record", "verify"].includes(mode)) throw new Error("Expected record or verify")
-if (process.env.TAURI_ENV_PLATFORM && process.env.TAURI_ENV_PLATFORM !== platform)
-  throw new Error("Cross-platform frontend reuse is disabled")
+if (process.env.TAURI_ENV_PLATFORM && process.env.TAURI_ENV_PLATFORM !== platform) {
+  const message = `Frontend built for ${platform}, Tauri requires ${process.env.TAURI_ENV_PLATFORM}`
+  if (process.env.GITHUB_ACTIONS) console.error("::error::" + message)
+  throw new Error(message)
+}
 
 hash.update(JSON.stringify([
   platform, process.arch, process.version, git("rev-parse", "HEAD"),

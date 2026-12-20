@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -81,6 +82,11 @@ class WorkflowTests(unittest.TestCase):
         for mode in ("record", "verify"):
             result = run(mode)
             self.assertEqual(result.returncode, 0, result.stderr)
+        # TAURI_ENV_PLATFORM comes from the Rust target triple, including Darwin.
+        target = {"darwin": "aarch64-apple-darwin", "win32": "x86_64-pc-windows-msvc",
+                  "linux": "x86_64-unknown-linux-gnu"}[sys.platform]
+        result = run("verify", TAURI_ENV_PLATFORM=target.split("-")[2])
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotEqual(run("verify", GITHUB_RUN_ATTEMPT="new").returncode, 0)
         self.assertNotEqual(run("verify", TAURI_ENV_PLATFORM="foreign").returncode, 0)
         for name in ("src/main.tsx", "dist/index.html", "pnpm-lock.yaml"):
