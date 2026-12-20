@@ -94,7 +94,9 @@ const Result = memo(function Result({ job }: { job: Job }) {
       ) : (
         <code>{job.output?.value}</code>
       )}
-      {["image", "media", "pdf"].includes(job.options.operation.tool) && (
+      {["image", "media", "pdf", "document"].includes(
+        job.options.operation.tool,
+      ) && (
         <Difference
           from={job.output?.input_bytes ?? 0}
           to={job.output?.output_bytes ?? 0}
@@ -258,13 +260,17 @@ export default function Jobs({
                     <div className="grow">
                       <strong>{fileName(job.source)}</strong>
                       <small>
-                        {op.tool === "pdf"
-                          ? "PDF · " + op.edit.mode
-                          : op.tool === "media"
-                            ? "Media export · " + op.edit.format.toUpperCase()
-                            : op.tool === "image"
-                              ? "Image export · " + op.edit.format.toUpperCase()
-                              : tools.find((t) => t.id === op.tool)?.title}{" "}
+                        {op.tool === "document"
+                          ? "Document · " + op.edit.format.toUpperCase()
+                          : op.tool === "pdf"
+                            ? "PDF · " + op.edit.mode
+                            : op.tool === "media"
+                              ? "Media export · " + op.edit.format.toUpperCase()
+                              : op.tool === "image"
+                                ? "Image export · " +
+                                  op.edit.format.toUpperCase()
+                                : tools.find((t) => t.id === op.tool)
+                                    ?.title}{" "}
                         {op.tool === "checksum"
                           ? op.algorithm
                           : op.tool === "convert"

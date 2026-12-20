@@ -32,6 +32,10 @@ test("bundled dashboard and file selection work offline", async ({
   await page.getByTitle("PDF Tools").click()
   await expect(page.getByText("Merge PDFs")).toBeVisible()
   await page.getByTitle("Document Tools").click()
+  await expect(
+    page.getByText("Document Converter", { exact: true }),
+  ).toBeVisible()
+  await page.getByTitle("Archive Tools").click()
   await expect(page.getByText("Coming soon")).toBeVisible()
   await page.getByLabel("Search all tools").fill("webp")
   await page.getByText("Image Converter").click()
@@ -235,4 +239,27 @@ test("PDF workspaces and settings remain accessible offline", async ({
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     "local-example",
   )
+})
+
+test("document workspaces are discoverable offline and gate native exports", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/")
+  await page.getByTitle("Document Tools").click()
+  await expect(page.locator(".cards .card")).toHaveCount(4)
+  await context.setOffline(true)
+  for (const name of [
+    "Document Converter",
+    "Spreadsheet Converter",
+    "Extract Document Text",
+    "Presentation Converter",
+  ]) {
+    await page.getByLabel("Search all tools").fill(name)
+    await page.getByText(name, { exact: true }).click()
+    await expect(page.locator(".docStudio .exportAction button")).toBeDisabled()
+    await expect(
+      page.getByText("Document processing requires the desktop app."),
+    ).toBeVisible()
+  }
 })

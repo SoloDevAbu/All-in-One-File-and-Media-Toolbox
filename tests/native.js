@@ -275,6 +275,45 @@
         await new Promise((resolve) => setTimeout(resolve, 950))
       }
     }
+    const documents = {}
+    for (const [name, kind] of [
+      ["Document Converter", "text"],
+      ["Extract Document Text", "extract"],
+      ["Presentation Converter", "slides"],
+      ["Spreadsheet Converter", "sheet"],
+    ]) {
+      await click("Dashboard")
+      await click("Clear all")
+      await wait(() => document.body.innerText.includes("Browse files"))
+      await click(name)
+      const opened = performance.now()
+      await invoke("document_fixture", { kind })
+      await wait(() => document.querySelector(".docRow"))
+      documents[kind] = performance.now() - opened
+      if (window.captureTools) {
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        await invoke("measure", { sample: { capture: "doc-" + kind } })
+        await new Promise((resolve) => setTimeout(resolve, 950))
+      }
+      if (kind === "sheet") {
+        await wait(
+          () =>
+            document.querySelector('[title="Next results"]')?.disabled ===
+            false,
+        )
+        document.querySelector('[title="Next results"]').click()
+        await wait(
+          () => document.querySelector(".docRow span")?.textContent === "81",
+        )
+        await click("Export TSV")
+        await wait(() =>
+          Array.from(document.querySelectorAll(".result p")).some((p) =>
+            p.innerText.endsWith(".tsv"),
+          ),
+        )
+      }
+    }
+    await invoke("measure", { sample: { documents } })
     passed = true
   } catch (error) {
     await invoke("measure", {

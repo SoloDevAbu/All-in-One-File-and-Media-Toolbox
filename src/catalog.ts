@@ -1,4 +1,6 @@
 import {
+  Sheet,
+  Presentation,
   FilePlus2,
   ImageDown,
   Stamp,
@@ -468,10 +470,41 @@ export const tools = [
     icon: Tags,
     color: "pink",
   },
+  {
+    id: "documentConvert",
+    title: "Document Converter",
+    description: "Convert Word, ODT, RTF, Markdown, HTML, TXT and PDF.",
+    category: 4,
+    icon: FileType,
+    color: "blue",
+  },
+  {
+    id: "spreadsheet",
+    title: "Spreadsheet Converter",
+    description: "Export worksheets from Excel, ODS, CSV, TSV or JSON.",
+    category: 4,
+    icon: Sheet,
+    color: "green",
+  },
+  {
+    id: "presentation",
+    title: "Presentation Converter",
+    description: "Export PowerPoint and ODP slides, images or text.",
+    category: 4,
+    icon: Presentation,
+    color: "orange",
+  },
+  {
+    id: "extractText",
+    title: "Extract Document Text",
+    description: "Find and copy Office or PDF text, tables and images.",
+    category: 4,
+    icon: FileSearch,
+    color: "purple",
+  },
 ] as const
 export type Tool = (typeof tools)[number]["id"]
 export const upcoming = [
-  { title: "Document Converter", category: 4, icon: FileType, color: "blue" },
   {
     title: "Archive Extractor",
     category: 5,

@@ -93,6 +93,20 @@ jobs:
           python-version: "3.12"
       - name: Prepare platform PDF runtime and license notices
         run: python scripts/pdf-runtime.py
+      - name: Build and independently verify the document worker
+        run: |
+          set -eo pipefail
+          (
+            cargo fmt --manifest-path document-worker/Cargo.toml --check &&
+            cargo clippy --locked --manifest-path document-worker/Cargo.toml --all-targets -- -D warnings &&
+            cargo test --locked --manifest-path document-worker/Cargo.toml &&
+            python scripts/build-documents.py &&
+            python -m pip install python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 msoffcrypto-tool==6.1.2 &&
+            python scripts/test-documents.py
+          ) 2>&1 | tee reports/documents.log || {
+            tail -10 reports/documents.log | sed 's/^/::error::/'
+            exit 1
+          }
       - name: Include redistribution notices and capture build inventory
         run: |
           cp docs/media-notices/* src-tauri/runtime/
@@ -199,7 +213,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
           # Record the production executable size before relinking with instrumentation.
           wc -c < "$release/media-toolbox$suffix" > performance/production-bytes.txt
-          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target "$TARGET" --example workload --example media_workload --example pdf_workload --features custom-protocol
+          cargo build --locked --manifest-path src-tauri/Cargo.toml --release --target "$TARGET" --example workload --example media_workload --example pdf_workload --example document_workload --features custom-protocol
           pnpm tauri build --target "$TARGET" --no-bundle --features native-smoke
           extra=()
           if [[ "$FULL" == true ]]; then extra+=(--full); fi
@@ -212,6 +226,10 @@ jobs:
           python bench/media.py "$release/examples/media_workload$suffix" performance/media.json "${extra[@]}"
           python bench/pdf.py "$release/examples/pdf_workload$suffix" performance/pdf.json "${extra[@]}" 2>&1 | tee performance/pdf.log || {
             tail -8 performance/pdf.log | sed 's/^/::error::/'
+            exit 1
+          }
+          python bench/documents.py "$release/examples/document_workload$suffix" performance/documents.json "${extra[@]}" 2>&1 | tee performance/documents.log || {
+            tail -8 performance/documents.log | sed 's/^/::error::/'
             exit 1
           }
       # Keep the PERF notice separate from individual workload annotations.

@@ -1,6 +1,6 @@
 # All-in-One-File-and-Media-Toolbox
 
-A local desktop toolbox for Windows x64 and Apple Silicon. Phase 4.1 includes file information, checksums, batch image editing, local video, audio, GIF and PDF tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
+A local desktop toolbox for Windows x64 and Apple Silicon. Phase 4.2 includes file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
 
 ## Use the desktop app
 
@@ -16,6 +16,10 @@ Drop files, browse for files or add a folder (up to 16,384 regular files, includ
 Each image workspace offers all four panels. Combine edits there before exporting. Changing tools starts a new recipe. Checkboxes select the files to export. Clicking a thumbnail chooses the preview. A crop uses the same source pixel coordinates across the batch, so smaller inputs may fail individually. Use Ctrl or Command with Z to undo, Shift+Z to redo and Enter to export. The queue summarizes the image jobs still in the list, including larger outputs. Clear completed jobs to start fresh.
 
 Under Output, use `{name}`, `{suffix}`, `{format}` and `{n}` for the source stem, settings suffix, output format and one-based padded sequence. For example, `{name}-{n}` produces `beach-0001.webp`. The extension is automatic. To keep nested folders, import with Folder, select a destination and enable Preserve subfolders.
+
+### Document tools
+
+Use **Document Tools** to convert documents, export worksheets and slides, or search and copy extracted text. The desktop app includes offline text, markup, PDF text, Office extraction and spreadsheet processing. Install the optional LibreOffice distribution for legacy Word and PowerPoint, layout conversion and PDF export. The workspace detects it locally. [Formats, screenshots, limits and license details](docs/documents.md).
 
 ### PDF tools
 
@@ -87,7 +91,7 @@ cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 pnpm exec playwright install chromium
 ```
 
-For native development and Rust media tests build the runtime once with `bash scripts/build-media.sh`, then `python3 scripts/pdf-runtime.py` (Python 3 and curl, use `python` on Windows). Apple Silicon uses the system PDFKit and Core Graphics frameworks. Rebuild in a clean runtime directory when switching from older macOS builds that included PDFium. Windows x64 and Linux x64 use the pinned PDFium runtime. The media build also builds the still-image AVIF adapter against the same dav1d. Rebuild the runtime when upgrading from Phase 3. Cloud installation runs both steps automatically. On Apple Silicon install `brew install pkgconf cmake dav1d`. On Windows run the script from an MSYS2 UCRT64 shell with the packages listed in the Desktop workflow. Run Cargo and Tauri with the MSVC toolchain. On Linux install a C toolchain, nasm, pkg-config and development headers for zlib, libvpx, LAME, Opus and dav1d. Build-time downloads need network access. End users do not need any command-line tools.
+For native development and Rust media tests build the runtime once with `bash scripts/build-media.sh`, then `python3 scripts/pdf-runtime.py` and `python3 scripts/build-documents.py` (Python 3 and curl, use `python` on Windows). Apple Silicon uses the system PDFKit and Core Graphics frameworks. Rebuild in a clean runtime directory when switching from older macOS builds that included PDFium. Windows x64 and Linux x64 use the pinned PDFium runtime. The media build also builds the still-image AVIF adapter against the same dav1d. Rebuild the runtime when upgrading from Phase 3. Cloud installation runs these steps automatically. On Apple Silicon install `brew install pkgconf cmake dav1d`. On Windows run the script from an MSYS2 UCRT64 shell with the packages listed in the Desktop workflow. Run Cargo and Tauri with the MSVC toolchain. On Linux install a C toolchain, nasm, pkg-config and development headers for zlib, libvpx, LAME, Opus and dav1d. Build-time downloads need network access. End users do not need any command-line tools.
 
 For Apple Silicon, use Xcode command-line tools and a clean runtime directory when switching from a previous build. The script verifies and builds libvpx 1.16.0, LAME 3.100 and Opus 1.6.1, then links the FFmpeg libraries into one replaceable dylib shared by FFmpeg and FFprobe. Keep the entire runtime directory together. The installed-app check encodes, probes and decodes VP8 and VP9 with a restricted PATH. See [DEPENDENCIES.md](DEPENDENCIES.md) for licensing and [PERFORMANCE.md](PERFORMANCE.md) for the complete installer budget.
 
@@ -105,12 +109,18 @@ For a headless native check, build the smoke binary as below, then run `bash scr
 pnpm test
 pnpm build
 pnpm test:e2e
+cargo fmt --manifest-path document-worker/Cargo.toml --check
+cargo clippy --manifest-path document-worker/Cargo.toml --locked --all-targets -- -D warnings
+cargo test --locked --manifest-path document-worker/Cargo.toml
+python3 scripts/build-documents.py
 cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --all-features -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 pnpm tauri build --debug --no-bundle --features native-smoke
 pnpm test:native
 ```
+
+For independent Office interoperability checks use an isolated Python environment with `python -m pip install python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 msoffcrypto-tool==6.1.2 pypdf`. Run `python scripts/test-documents.py`. The suite generates encrypted fixtures and verifies rejection, editable structure, spreadsheet values, images and slides. With `TOOLBOX_OFFICE` set to the absolute path of a trusted LibreOffice launcher it also tests layout and legacy imports. On the Cloud desktop, source the environment file and run `bash scripts/cloud-display.sh --unshare-net python3 scripts/test-documents.py` to verify with networking disabled. Installing test dependencies requires network access.
 
 Playwright serves dist on port 4173, rejects external requests, switches Chromium offline, clicks the button, and saves PNGs in test-results. Open the report with `pnpm exec playwright show-report`. Run browser checks before native tests because Playwright clears test-results.
 

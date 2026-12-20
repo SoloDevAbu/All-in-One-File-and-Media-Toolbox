@@ -89,6 +89,7 @@ impl Queue {
             matches!(
                 t.options.operation,
                 Operation::Pdf { .. }
+                    | Operation::Document { .. }
                     | Operation::Convert { .. }
                     | Operation::Image { .. }
                     | Operation::Media { .. }
@@ -228,6 +229,7 @@ impl State {
         let image = matches!(
             self.waiting.front()?.task.options.operation,
             Operation::Pdf { .. }
+                | Operation::Document { .. }
                 | Operation::Convert { .. }
                 | Operation::Image { .. }
                 | Operation::Media { .. }
@@ -239,7 +241,10 @@ impl State {
             }
         }
         let front = self.waiting.front()?;
-        if matches!(front.task.options.operation, Operation::Pdf { .. }) {
+        if matches!(
+            front.task.options.operation,
+            Operation::Pdf { .. } | Operation::Document { .. }
+        ) {
             if !self.media.is_empty() {
                 return None;
             }

@@ -1,6 +1,7 @@
 """Measure generated media workloads, including descendants and staging files."""
 
 import argparse
+import os
 import json
 import shutil
 import struct
@@ -49,9 +50,13 @@ def sparse_wave(path, gib):
         f.truncate(length + 80)
 
 
-def run(binary, kind):
+def run(binary, kind, prepare=None):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
+        env = None
+        if prepare:
+            prepare(root, kind)
+            env = dict(os.environ, TEMP=folder, TMP=folder, TMPDIR=folder)
         if kind.startswith("seek"):
             sparse_wave(root / "source.wav", int(kind[4:]))
         peak = cpu = disk = 0
@@ -61,7 +66,7 @@ def run(binary, kind):
         memory = []
         prev = None
         with subprocess.Popen(
-            [binary, kind, folder], stdout=subprocess.PIPE, text=True
+            [binary, kind, folder], env=env, stdout=subprocess.PIPE, text=True
         ) as p:
             process = psutil.Process(p.pid)
             while p.poll() is None:
@@ -110,7 +115,7 @@ def run(binary, kind):
                     peak = max(peak, rss)
                     memory.append(process.memory_info().rss)
                     stage = 0
-                    for item in root.iterdir():
+                    for item in (root.rglob("*") if prepare else root.iterdir()):
                         if not item.name.startswith(("source.", "clip-")):
                             try:
                                 stage += item.stat().st_size

@@ -2119,6 +2119,7 @@ dependencies = [
  "heifer",
  "image",
  "imagesize",
+ "libc",
  "libloading 0.8.9",
  "libwebp-sys",
  "lopdf",
@@ -2141,6 +2142,7 @@ dependencies = [
  "walkdir",
  "webview2-com",
  "windows-core 0.62.2",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

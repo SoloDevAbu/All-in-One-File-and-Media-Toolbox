@@ -62,6 +62,7 @@ def measure(binary):
             "max_processes": workers,
             "timelines": timings,
             "pdf": next(e["pdf"] for e in events if "pdf" in e),
+            "documents": next(e["documents"] for e in events if "documents" in e),
         }
 
 
