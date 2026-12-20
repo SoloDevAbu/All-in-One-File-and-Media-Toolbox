@@ -91,7 +91,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Bundle pinned PDFium and license notices
+      - name: Prepare platform PDF runtime and license notices
         run: python scripts/pdf-runtime.py
       - name: Include redistribution notices and capture build inventory
         run: |
@@ -102,7 +102,10 @@ jobs:
         working-directory: src-tauri
         run: |
           cargo fmt --all --check
-          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo clippy --locked --all-targets --all-features -- -D warnings 2>&1 | tee ../reports/clippy.log || {
+            grep -E 'error:|error\[' ../reports/clippy.log | head -8 | cut -c1-1000 | sed 's/^/::error::/'
+            exit 1
+          }
           cargo test --locked 2>&1 | tee ../reports/rust.log || {
             tail -22 ../reports/rust.log | cut -c1-1200 | sed 's/^/::error::/'
             exit 1
@@ -168,6 +171,10 @@ jobs:
           }
           executable="${app[0]}/Contents/MacOS/$binary"
           python3 bench/components.py "${app[0]}"
+          if find "${app[0]}" -iname '*pdfium*.dylib' | grep -q .; then
+            echo "::error::Redundant PDF runtime in the Apple bundle"
+            exit 1
+          fi
           if [[ ! -x "$executable" ]] || ! lipo "$executable" -verify_arch arm64; then
             echo "::error::The packaged executable is missing or lacks ARM64 support"
             exit 1

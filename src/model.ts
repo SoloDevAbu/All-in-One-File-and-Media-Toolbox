@@ -1,5 +1,5 @@
 import { isTauri } from "@tauri-apps/api/core"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 export const desktop = isTauri()
 export const themes = ["System", "Light", "Dark"] as const
@@ -71,9 +71,13 @@ export function useLocal<T>(
       return initial
     }
   })
+  // Avoid creating or rewriting the storage database on every launch.
+  const persisted = useRef(value)
   useEffect(() => {
+    if (persisted.current === value) return
     try {
       localStorage.setItem(key, JSON.stringify(value))
+      persisted.current = value
       setError(false)
     } catch {
       setError(true)

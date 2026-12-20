@@ -1,0 +1,2 @@
+/* Use the OS font already mapped by WebKit. */
+:root { --ui-font: system-ui, sans-serif; }

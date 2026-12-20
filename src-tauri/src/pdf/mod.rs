@@ -1,4 +1,13 @@
 //! Offline PDF processing. No document, credentials or rendering engine at startup.
+#[cfg(target_os = "macos")]
+#[path = "apple.rs"]
+mod backend;
+#[cfg(not(target_os = "macos"))]
+#[path = "pdfium.rs"]
+mod backend;
+use backend::Reader;
+#[cfg(any(test, target_os = "macos"))]
+mod embedded;
 mod export;
 mod structure;
 mod view;
@@ -7,12 +16,9 @@ use crate::{
     processing::{JobContext, Processor},
 };
 use anyhow::{bail, ensure, Context, Result};
-use pdfium_render::prelude::*;
+
 use serde::{Deserialize, Serialize};
-use std::{
-    path::{Path, PathBuf},
-    sync::OnceLock,
-};
+use std::path::{Path, PathBuf};
 pub use view::{inspect, render, search};
 use zeroize::Zeroize;
 
@@ -210,27 +216,13 @@ fn check_password(value: &str) -> Result<()> {
     );
     Ok(())
 }
-fn engine() -> Result<&'static Pdfium> {
-    static ENGINE: OnceLock<Result<Pdfium, String>> = OnceLock::new();
-    ENGINE
-        .get_or_init(|| {
-            let path = crate::media::runner::runtime().join(Pdfium::pdfium_platform_library_name());
-            Pdfium::bind_to_library(path)
-                .map(Pdfium::new)
-                .map_err(|e| format!("Bundled PDFium unavailable: {e:?}"))
-        })
-        .as_ref()
-        .map_err(|e| anyhow::anyhow!("{e}"))
-}
-fn open(path: &Path, password: &str) -> Result<PdfDocument<'static>> {
+fn open(path: &Path, password: &str) -> Result<Reader> {
     validate(path, false)?;
     check_password(password)?;
     ensure!(path.metadata()?.len() <= MAX_FILE, "PDF exceeds 256 MiB");
-    let doc = engine()?
-        .load_pdf_from_file(path, (!password.is_empty()).then_some(password))
-        .map_err(|_| anyhow::anyhow!("Cannot open PDF. Check its password and file integrity."))?;
+    let doc = Reader::load(path, password)?;
     ensure!(
-        (1..=MAX_PAGES as i32).contains(&doc.pages().len()),
+        (1..=MAX_PAGES as i32).contains(&doc.count()),
         "PDF must have 1–10,000 pages"
     );
     Ok(doc)

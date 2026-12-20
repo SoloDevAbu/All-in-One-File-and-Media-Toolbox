@@ -8,7 +8,7 @@ use std::{
 use tempfile::NamedTempFile;
 
 impl Edit {
-    fn documents(&self, path: &Path) -> Result<Vec<PdfDocument<'static>>> {
+    fn documents(&self, path: &Path) -> Result<Vec<Reader>> {
         let mut docs = Vec::new();
         let mut size = 0;
         for src in std::iter::once(path).chain(self.extra.iter().map(PathBuf::as_path)) {
@@ -17,11 +17,11 @@ impl Edit {
             ensure!(size <= 1024 * 1024 * 1024, "Combined PDFs exceed 1 GiB");
             if !matches!(self.mode.as_str(), "info" | "text" | "embedded" | "raster") {
                 ensure!(
-                    doc.signatures().is_empty() || self.acknowledge,
+                    !doc.signed()? || self.acknowledge,
                     "Confirm that editing invalidates digital signatures"
                 );
             }
-            if view::encrypted(&doc) {
+            if doc.encrypted() {
                 ensure!(
                     self.allow_plain || matches!(self.mode.as_str(), "unlock" | "protect"),
                     "Confirm unprotected output for password-protected inputs"
@@ -43,11 +43,11 @@ impl Edit {
             (w, h)
         }
     }
-    fn compose(&self, docs: &[PdfDocument], ctx: &JobContext, out: &Path) -> Result<usize> {
+    fn compose(&self, docs: &[Reader], ctx: &JobContext, out: &Path) -> Result<usize> {
         let mut pages = self.pages.clone();
         if pages.is_empty() {
             for (file, d) in docs.iter().enumerate() {
-                for page in ranges(&self.ranges, d.pages().len())?.into_iter().flatten() {
+                for page in ranges(&self.ranges, d.count())?.into_iter().flatten() {
                     ensure!(pages.len() < MAX_PAGES, "Limit output to 10,000 pages");
                     pages.push(Page {
                         file,
@@ -57,53 +57,7 @@ impl Edit {
                 }
             }
         }
-        let mut dst = engine()?.create_new_pdf()?;
-        let mut i = 0;
-        while i < pages.len() {
-            ctx.step(5 + (i * 85 / pages.len()) as u8)?;
-            let p = &pages[i];
-            let src = &docs[p.file];
-            if p.page == 0 {
-                let (w, h) = self.size();
-                dst.pages_mut()
-                    .create_page_at_end(PdfPagePaperSize::new_custom(
-                        PdfPoints::new(w),
-                        PdfPoints::new(h),
-                    ))?;
-                i += 1;
-            } else {
-                // Import runs in one operation so adjacent pages share their font and image resources.
-                let mut end = i + 1;
-                while end < pages.len()
-                    && end - i < 128
-                    && pages[end].file == p.file
-                    && pages[end].page == p.page + (end - i) as i32
-                {
-                    end += 1;
-                }
-                ensure!(
-                    pages[end - 1].page <= src.pages().len(),
-                    "Source page no longer exists"
-                );
-                dst.pages_mut().copy_page_range_from_document(
-                    src,
-                    p.page - 1..=pages[end - 1].page - 1,
-                    i as i32,
-                )?;
-                i = end;
-            }
-        }
-        for (i, p) in pages.iter().enumerate().filter(|(_, p)| p.turn != 0) {
-            let mut page = dst.pages().get(i as i32)?;
-            let rotation = (page.rotation()?.as_degrees() as u16 + p.turn) % 360;
-            page.set_rotation(match rotation {
-                90 => PdfPageRenderRotation::Degrees90,
-                180 => PdfPageRenderRotation::Degrees180,
-                270 => PdfPageRenderRotation::Degrees270,
-                _ => PdfPageRenderRotation::None,
-            });
-        }
-        dst.save_to_file(out)?;
+        backend::assemble(docs, &pages, self.size(), ctx, out)?;
         Ok(pages.len())
     }
     pub(super) fn single(
@@ -120,7 +74,7 @@ impl Edit {
         } else {
             let docs = self.documents(path)?;
             let doc = &docs[0];
-            let count = doc.pages().len() as usize;
+            let count = doc.count() as usize;
             match self.mode.as_str() {
                 "info" => {
                     serde_json::to_writer_pretty(stage, &inspect(path, &self.password.0)?)?;
@@ -134,7 +88,7 @@ impl Edit {
                     let mut found = false;
                     for (n, i) in selected.iter().enumerate() {
                         ctx.step(5 + (n * 85 / selected.len()) as u8)?;
-                        let text = view::text(&doc.pages().get(i - 1)?)?;
+                        let text = doc.text(i - 1)?;
                         found |= !text.trim().is_empty();
                         writeln!(stage, "{text}")?;
                     }
@@ -158,12 +112,9 @@ impl Edit {
 }
 fn verify(path: &Path, count: usize, password: &str) -> Result<()> {
     let doc = open(path, password)?;
-    ensure!(
-        doc.pages().len() as usize == count,
-        "Output page count mismatch"
-    );
-    doc.pages().get(0)?;
-    doc.pages().get(count as i32 - 1)?;
+    ensure!(doc.count() as usize == count, "Output page count mismatch");
+    doc.size(0)?;
+    doc.size(count as i32 - 1)?;
     if !password.is_empty() {
         ensure!(
             open(path, "").is_err(),
@@ -256,7 +207,11 @@ impl Batch {
 pub fn multiple(task: &Task, edit: &Edit, ctx: &JobContext) -> Result<Output> {
     let docs = edit.documents(&task.source)?;
     let doc = &docs[0];
-    let groups = ranges(&edit.ranges, doc.pages().len())?;
+    let groups = ranges(&edit.ranges, doc.count())?;
+    #[cfg(target_os = "macos")]
+    let images = (edit.mode == "embedded")
+        .then(|| embedded::Images::load(&task.source, &edit.password.0))
+        .transpose()?;
     let mut batch = Batch::new(task)?;
     let groups = if edit.mode == "split" && !edit.individual {
         groups
@@ -268,44 +223,52 @@ pub fn multiple(task: &Task, edit: &Edit, ctx: &JobContext) -> Result<Output> {
         let start = g[0] - 1;
         match edit.mode.as_str() {
             "split" => batch.add("pdf", |path| {
-                let mut dst = engine()?.create_new_pdf()?;
-                dst.pages_mut().copy_page_range_from_document(
-                    doc,
-                    start..=start + g.len() as i32 - 1,
-                    0,
+                let pages: Vec<_> = g
+                    .iter()
+                    .map(|&page| Page {
+                        file: 0,
+                        page,
+                        turn: 0,
+                    })
+                    .collect();
+                backend::assemble(
+                    &docs,
+                    &pages,
+                    edit.size(),
+                    &JobContext {
+                        cancel: ctx.cancel,
+                        progress: &|_| {},
+                    },
+                    path,
                 )?;
-                dst.save_to_file(path)?;
-                drop(dst);
                 verify(path, g.len(), "")
             })?,
             "raster" => {
-                let p = doc.pages().get(start)?;
+                let (w, h) = doc.size(start)?;
                 let ratio = edit.dpi as f32 / 72.;
                 let img = view::bitmap(
-                    &p,
-                    (p.width().value * ratio).round() as i32,
-                    (p.height().value * ratio).round() as i32,
+                    doc,
+                    start,
+                    (w * ratio).round() as i32,
+                    (h * ratio).round() as i32,
                 )?;
                 batch.image(edit, img)?;
             }
+            #[cfg(target_os = "macos")]
             "embedded" => {
-                let p = doc.pages().get(start)?;
-                for obj in p.objects().iter() {
-                    if let Some(image) = obj.as_image_object() {
+                images
+                    .as_ref()
+                    .context("Missing image source")?
+                    .extract(start, |data, w, h| {
                         ctx.step(3 + (i * 92 / groups.len()) as u8)?;
-                        let (w, h) = (image.width()?, image.height()?);
-                        ensure!(
-                            w > 0
-                                && h > 0
-                                && w <= 16384
-                                && h <= 16384
-                                && w as i64 * h as i64 <= 36_000_000,
-                            "Embedded image exceeds limits"
-                        );
-                        batch.image(edit, image.get_raw_image()?)?;
-                    }
-                }
+                        batch.image(edit, backend::image(data, w, h)?)
+                    })?
             }
+            #[cfg(not(target_os = "macos"))]
+            "embedded" => doc.images(start, |img| {
+                ctx.step(3 + (i * 92 / groups.len()) as u8)?;
+                batch.image(edit, img)
+            })?,
             _ => bail!("Unsupported export"),
         }
     }

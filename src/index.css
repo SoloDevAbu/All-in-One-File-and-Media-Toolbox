@@ -1,12 +1,4 @@
 @import "tailwindcss" source("./");
-/* Keep Inter for the UI. The native font stack covers other scripts in paths. */
-@font-face {
-  font-family: "Inter Variable";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
-}
 @theme {
   --color-primary: #6546e9;
   --color-primary-foreground: white;
@@ -28,10 +20,7 @@
   display: flex;
   background: var(--bg);
   color: var(--ink);
-  font:
-    14px/1.5 "Inter Variable",
-    system-ui,
-    sans-serif;
+  font: 14px/1.5 var(--ui-font);
   letter-spacing: -0.015em;
 }
 .theme-Dark {

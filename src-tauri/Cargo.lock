@@ -2109,6 +2109,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "cc",
  "fast_image_resize",
  "font8x8",
  "fs2",
