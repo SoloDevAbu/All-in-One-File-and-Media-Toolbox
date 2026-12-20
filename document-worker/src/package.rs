@@ -88,6 +88,10 @@ fn guard_xml(stream: impl Read, spreadsheet: bool) -> Result<()> {
     let mut xml = Reader::from_reader(BufReader::new(stream));
     let mut buf = vec![];
     let mut depth = 0;
+    // Field codes can span several runs and can reference external files
+    // without a relationship in the package.
+    let mut field = false;
+    let mut instructions = String::new();
     let mut cells = 0u64;
     let mut repeat = 1u64;
     xml.config_mut().expand_empty_elements = true;
@@ -115,6 +119,8 @@ fn guard_xml(stream: impl Read, spreadsheet: bool) -> Result<()> {
                     ),
                     "Encrypted or active document content is unsupported"
                 );
+                ensure!(!field, "Invalid nested Word instruction");
+                field = matches!(tag, "instrText" | "delInstrText");
                 if tag == "table-row" {
                     repeat = 1;
                 }
@@ -125,6 +131,7 @@ fn guard_xml(stream: impl Read, spreadsheet: bool) -> Result<()> {
                     if matches!(
                         key.as_ref(),
                         "TargetMode"
+                            | "instr"
                             | "href"
                             | "src"
                             | "Target"
@@ -134,6 +141,7 @@ fn guard_xml(stream: impl Read, spreadsheet: bool) -> Result<()> {
                         let v = a.normalized_value(quick_xml::XmlVersion::Implicit1_0)?;
                         let val = v.trim().to_ascii_lowercase();
                         match key.as_ref() {
+                            "instr" => instructions.push_str(&val),
                             "number-rows-repeated" => repeat = val.parse()?,
                             "number-columns-repeated" => cols = val.parse()?,
                             "TargetMode" => {
@@ -158,17 +166,48 @@ fn guard_xml(stream: impl Read, spreadsheet: bool) -> Result<()> {
                     );
                 }
             }
+            Event::Text(t) if field => instructions.push_str(&t.xml10_content()),
+            Event::CData(t) if field => instructions.push_str(&t.xml10_content()),
+            Event::GeneralRef(t) if field => {
+                instructions.push(
+                    t.resolve_char_ref()?
+                        .context("Unsupported Word field entity")?,
+                );
+            }
             Event::End(_) => {
+                field = false;
                 depth -= 1;
             }
             Event::DocType(_) => bail!("Document type declarations are disabled"),
             Event::Eof => break,
             _ => (),
         }
+        ensure!(
+            instructions.len() <= MIB as usize,
+            "Oversized Word instructions"
+        );
         ensure!(buf.len() <= 8 * MIB as usize, "Oversized XML token");
         buf.clear();
     }
     ensure!(depth == 0, "Damaged XML");
+    instructions.retain(|c| !c.is_whitespace());
+    instructions.make_ascii_lowercase();
+    ensure!(
+        ![
+            "includepicture",
+            "includetext",
+            "dde",
+            "link",
+            "database",
+            "import",
+            "file:",
+            "http:",
+            "https:"
+        ]
+        .iter()
+        .any(|term| instructions.contains(term)),
+        "External Word fields are disabled"
+    );
     Ok(())
 }
 
@@ -260,6 +299,8 @@ mod tests {
     fn rejects_active_content_and_oversized_sparse_rows() {
         for item in [
             "<r><script/></r>",
+            r#"<fldSimple instr=" INCLUDETEXT example "/>"#,
+            "<r><instrText>INCL</instrText><instrText>UDEPICT&#85;RE photo</instrText></r>",
             r#"<link href="https&#58;//example.invalid"/>"#,
             r#"<Relationship TargetMode="External"/>"#,
             r#"<table-row number-rows-repeated="500000"><table-cell number-columns-repeated="999"/></table-row>"#,
@@ -267,6 +308,7 @@ mod tests {
         ] {
             assert!(guard_xml(item.as_bytes(), true).is_err());
         }
+        assert!(guard_xml(b"<r><instrText> PAGE </instrText></r>".as_slice(), false).is_ok());
         assert!(guard_xml(
             br#"<Relationship Target="/xl/worksheets/sheet1.xml"/>"#.as_slice(),
             false

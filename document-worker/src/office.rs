@@ -12,8 +12,14 @@ const PROFILE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 </item>
 <item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>
 <item oor:path="/org.openoffice.Office.Calc/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>2</value></prop></item>
-<item oor:path="/org.openoffice.Office.Common/Internet/Proxy">
-<prop oor:name="ooInetProxyType" oor:op="fuse"><value>0</value></prop></item>
+<item oor:path="/org.openoffice.Inet/Settings">
+<prop oor:name="ooInetProxyType" oor:op="fuse"><value>2</value></prop>
+<prop oor:name="ooInetNoProxy" oor:op="fuse"><value/></prop>
+<prop oor:name="ooInetHTTPProxyName" oor:op="fuse"><value>127.0.0.1</value></prop>
+<prop oor:name="ooInetHTTPProxyPort" oor:op="fuse"><value>1</value></prop>
+<prop oor:name="ooInetHTTPSProxyName" oor:op="fuse"><value>127.0.0.1</value></prop>
+<prop oor:name="ooInetHTTPSProxyPort" oor:op="fuse"><value>1</value></prop>
+</item>
 <item oor:path="/org.openoffice.Office.Jobs/Jobs/org.openoffice.Office.Jobs:Job['UpdateCheck']/Arguments"><prop oor:name="AutoCheckEnabled" oor:op="fuse"><value>false</value></prop></item>
 </oor:items>"#;
 
@@ -79,6 +85,19 @@ pub fn convert(req: &Request, src: &Path, ext: &str, dest: &Path, format: &str) 
     }
     #[cfg(target_os = "linux")]
     cmd.env("SAL_USE_VCLPLUGIN", "svp");
+    // Do not inherit a system proxy or a bypass list. Backstop the input
+    // guards with loopback-only HTTP(S) routing in this temporary profile.
+    for var in [
+        "http_proxy",
+        "HTTP_PROXY",
+        "https_proxy",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
+        cmd.env(var, "http://127.0.0.1:1");
+    }
+    cmd.env_remove("NO_PROXY").env_remove("no_proxy");
     cmd.arg(format!("-env:UserInstallation={}", profile_url(&profile)))
         .args([
             "--headless",

@@ -101,7 +101,7 @@ jobs:
             cargo clippy --locked --manifest-path document-worker/Cargo.toml --all-targets -- -D warnings &&
             cargo test --locked --manifest-path document-worker/Cargo.toml &&
             python scripts/build-documents.py &&
-            python -m pip install python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 &&
+            python -m pip install python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 msoffcrypto-tool==6.1.2 &&
             python scripts/test-documents.py
           ) 2>&1 | tee reports/documents.log || {
             tail -10 reports/documents.log | sed 's/^/::error::/'

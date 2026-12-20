@@ -109,12 +109,18 @@ For a headless native check, build the smoke binary as below, then run `bash scr
 pnpm test
 pnpm build
 pnpm test:e2e
+cargo fmt --manifest-path document-worker/Cargo.toml --check
+cargo clippy --manifest-path document-worker/Cargo.toml --locked --all-targets -- -D warnings
+cargo test --locked --manifest-path document-worker/Cargo.toml
+python3 scripts/build-documents.py
 cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --all-features -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 pnpm tauri build --debug --no-bundle --features native-smoke
 pnpm test:native
 ```
+
+For independent Office interoperability checks use an isolated Python environment with `python -m pip install python-docx==1.2.0 python-pptx==1.0.2 openpyxl==3.1.5 msoffcrypto-tool==6.1.2 pypdf`. Run `python scripts/test-documents.py`. The suite generates encrypted fixtures and verifies rejection, editable structure, spreadsheet values, images and slides. With `TOOLBOX_OFFICE` set to the absolute path of a trusted LibreOffice launcher it also tests layout and legacy imports. On the Cloud desktop, source the environment file and run `bash scripts/cloud-display.sh --unshare-net python3 scripts/test-documents.py` to verify with networking disabled. Installing test dependencies requires network access.
 
 Playwright serves dist on port 4173, rejects external requests, switches Chromium offline, clicks the button, and saves PNGs in test-results. Open the report with `pnpm exec playwright show-report`. Run browser checks before native tests because Playwright clears test-results.
 

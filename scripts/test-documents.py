@@ -7,6 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+import msoffcrypto
 from docx import Document
 from openpyxl import Workbook, load_workbook
 from pptx import Presentation
@@ -27,6 +28,7 @@ def run(source, fmt, *, window=None, fails=False, **settings):
     reply = json.loads((work / "response.json").read_bytes())
     if fails:
         assert "error" in reply, reply
+        assert not list((work / "out").glob("*"))
         return
     assert "error" not in reply, (source, fmt, reply)
     if window is not None:
@@ -85,6 +87,15 @@ with TemporaryDirectory() as tmp:
     deck.save(slides)
     assert text in run(slides, "txt")[0].read_text(encoding="utf-8")
     assert run(slides, "images")[0].read_bytes() == icon.read_bytes()
+    for source, fmt in [(doc, "txt"), (xlsx, "csv"), (slides, "txt")]:
+        locked = folder / ("protected" + source.suffix)
+        with source.open("rb") as original, locked.open("wb") as output:
+            msoffcrypto.OfficeFile(original).encrypt("test fixture", output)
+        with locked.open("rb") as protected:
+            assert msoffcrypto.OfficeFile(protected).is_encrypted()
+        run(locked, fmt, window={}, fails=True)
+        run(locked, fmt, fails=True)
+    print("Encrypted DOCX, XLSX and PPTX rejected for preview and export", flush=True)
     invalid = folder / "invalid.docx"
     for name, payload in [
         ("word/vbaProject.bin", "active"),
