@@ -132,12 +132,12 @@ def run(binary, kind):
             device_gpu_pct=gpu,
             peak_staging_bytes=disk,
         )
-        if kind in ("100", "1000") and len(memory) > 5:
+        if kind in ("100", "1000", "repeat") and len(memory) > 5:
             result["parent_growth_mib"] = round(
                 (memory[-2] - memory[len(memory) // 4]) / MIB, 2
             )
             if result["parent_growth_mib"] > 16:
-                raise RuntimeError("Media parent grew over 16 MiB after warmup")
+                raise RuntimeError("Workload parent grew over 16 MiB after warmup")
         return result
 
 

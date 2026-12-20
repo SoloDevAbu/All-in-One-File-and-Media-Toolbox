@@ -1,0 +1,211 @@
+.pdfStudio .desk {
+  align-content: start;
+}
+.pdfView {
+  overflow: hidden;
+}
+.pdfBar,
+.pdfFind,
+.pdfPills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pdfBar {
+  min-height: 54px;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 13px;
+  font-size: 13px;
+}
+.pdfBar button,
+.pdfPills button {
+  padding: 6px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.pdfBar button:hover,
+.pdfPills button:hover,
+.pdfGrid button:hover {
+  color: var(--accent);
+  background: var(--wash);
+}
+.pdfBar > input {
+  width: 51px;
+  text-align: center;
+  background: var(--soft);
+  border-radius: 6px;
+  padding: 5px;
+}
+.pdfFind {
+  min-width: 115px;
+  flex: 1;
+  flex-wrap: nowrap;
+  padding: 5px 9px;
+  margin: 0 5px;
+  background: var(--soft);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.pdfFind input {
+  min-width: 0;
+  width: 100%;
+  background: none;
+  color: var(--ink);
+}
+.pdfFind small {
+  white-space: nowrap;
+}
+.pdfSpread {
+  display: grid;
+  grid-template-columns: 126px minmax(0, 1fr);
+  height: clamp(365px, calc(100dvh - 365px), 800px);
+}
+.pdfThumbs {
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: none;
+  scrollbar-width: thin;
+}
+.pdfTile {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 128px;
+}
+.pdfGrip {
+  position: absolute;
+  left: 2px;
+  cursor: grab;
+  color: var(--hint);
+  touch-action: none;
+  z-index: 1;
+}
+.pdfTile button {
+  width: 80px;
+  height: 116px;
+  border: 1.5px solid var(--line);
+  margin-left: 9px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  grid-template-rows: 84px 15px;
+  gap: 3px;
+  font-size: 11px;
+  padding: 5px;
+  position: relative;
+}
+.pdfTile button[aria-pressed="true"] {
+  background: var(--wash);
+  border-color: var(--dash);
+  color: var(--accent);
+}
+.pdfTile button[aria-current="page"] {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.pdfTile.dropping {
+  border-top: 3px solid var(--accent);
+}
+.pdfTile img,
+.pdfTile .pdfBlank {
+  max-height: 80px;
+  max-width: 62px;
+}
+.pdfPaper {
+  overflow: auto;
+  overscroll-behavior: contain;
+  user-select: none;
+  cursor: grab;
+  touch-action: none;
+  background-color: var(--soft);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 14px 14px;
+  border-left: 1px solid var(--line);
+}
+.pdfPaper:active,
+.pdfGrip:active {
+  cursor: grabbing;
+}
+.pdfPaper > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  margin: auto;
+  padding: 22px;
+}
+.pdfPaper img,
+.pdfBlank {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  box-shadow: 0 4px 20px #11163220;
+  background: white;
+}
+.pdfBlank {
+  height: 100%;
+  aspect-ratio: 0.707;
+}
+.pdfPaper img[style*="90deg"],
+.pdfPaper img[style*="270deg"] {
+  max-height: 72%;
+  max-width: 72%;
+}
+.pdfPills button {
+  background: var(--soft);
+  padding: 5px 9px;
+}
+.pdfPills small {
+  margin-left: auto;
+}
+.pdfGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pdfGrid button {
+  border: 1px solid var(--line);
+  padding: 9px 3px;
+  border-radius: 9px;
+}
+.pdfGrid button svg {
+  color: var(--accent);
+}
+.pdfAlert {
+  padding: 10px;
+  background: var(--wash);
+  border-radius: 8px;
+}
+.pdfEmpty {
+  min-height: 340px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 15px;
+  padding: 28px;
+  color: var(--muted);
+}
+.pdfEmpty img {
+  max-height: 45vh;
+  max-width: 100%;
+  object-fit: contain;
+}
+.pdfStudio small {
+  overflow-wrap: anywhere;
+}
+.pdfStudio .exportAction small {
+  text-align: center;
+}
+@container (max-width:550px) {
+  .pdfSpread {
+    grid-template-columns: 108px minmax(0, 1fr);
+  }
+  .pdfFind {
+    order: 2;
+    flex-basis: 100%;
+  }
+}

@@ -38,3 +38,4 @@ cargo fetch --locked --manifest-path src-tauri/Cargo.toml
 
 export toolbox_lib toolbox_usr
 bash scripts/build-media.sh
+python3 scripts/pdf-runtime.py

@@ -10,6 +10,7 @@ use media_toolbox::{
 };
 use rfd::AsyncFileDialog;
 mod discovery;
+mod pdf_bridge;
 mod updates;
 use discovery::{Discovery, Selection};
 use std::{
@@ -386,6 +387,13 @@ async fn submit(
     }
     options.validate().map_err(|e| e.to_string())?;
     let inputs = state.inputs.lock().unwrap();
+    if let Operation::Pdf { edit } = &options.operation {
+        if edit.sources().any(|p| !inputs.contains_key(p))
+            || (paths.len() > 1 && (!edit.extra.is_empty() || !edit.pages.is_empty()))
+        {
+            return Err("Reselect the PDF sources and watermark".into());
+        }
+    }
     if let Operation::Media { edit } = &options.operation {
         if edit.sources().any(|p| !inputs.contains_key(p))
             || (!edit.extra.is_empty() && paths.len() != 1)
@@ -452,6 +460,27 @@ fn finish_smoke(app: tauri::AppHandle, passed: bool) {
         println!("Native interaction passed");
     }
     app.exit(if passed { 0 } else { 1 });
+}
+
+#[cfg(feature = "native-smoke")]
+#[tauri::command]
+async fn pdf_fixture(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        let state = app.state::<Workspace>();
+        let path = state.fixture.path().canonicalize()?.join("Field notes.pdf");
+        media_toolbox::pdf::fixture(&path, 100)?;
+        state
+            .discovery
+            .lock()
+            .unwrap()
+            .files(vec![path])
+            .map_err(anyhow::Error::msg)?;
+        app.emit("selection", Option::<String>::None)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
 }
 
 #[cfg(feature = "native-smoke")]
@@ -548,13 +577,28 @@ async fn media_fixture(app: AppHandle, kind: String) -> Result<(), String> {
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-bundled-media"))
     {
-        if let Err(e) = media_toolbox::media::self_check() {
+        if let Err(e) =
+            media_toolbox::media::self_check().and_then(|_| media_toolbox::pdf::self_check())
+        {
             eprintln!("Bundled media verification failed {e:#}");
             std::process::exit(1);
         }
         return;
     }
     let builder = tauri::Builder::default()
+        .manage(pdf_bridge::Views::default())
+        .register_uri_scheme_protocol("pdfview", |context, request| {
+            let data = context
+                .app_handle()
+                .state::<pdf_bridge::Views>()
+                .take(request.uri().path().trim_start_matches('/'));
+            tauri::http::Response::builder()
+                .status(if data.is_empty() { 404 } else { 200 })
+                .header("Content-Type", "image/jpeg")
+                .header("Cache-Control", "no-store")
+                .body(data)
+                .unwrap()
+        })
         .setup(|app| {
             let config = app.path().app_config_dir()?.join("destination.json");
             fs::create_dir_all(config.parent().unwrap())?;
@@ -581,6 +625,7 @@ fn main() {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
                         Operation::Media { .. } => "media",
+                        Operation::Pdf { .. } => "pdf",
                         Operation::Info => "info",
                         Operation::Image { .. } => "image",
                         Operation::Convert { .. } => "convert",
@@ -637,6 +682,9 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            pdf_bridge::pdf_clear,
+            pdf_bridge::pdf_abort,
+            pdf_bridge::pdf_view,
             memory_hint,
             choose_inputs,
             read_inputs,
@@ -653,6 +701,7 @@ fn main() {
             configure,
             measure,
             media_fixture,
+            pdf_fixture,
             finish_smoke
         ])
         .on_page_load(|window, payload| {
@@ -671,6 +720,9 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        pdf_bridge::pdf_clear,
+        pdf_bridge::pdf_abort,
+        pdf_bridge::pdf_view,
         memory_hint,
         choose_inputs,
         read_inputs,

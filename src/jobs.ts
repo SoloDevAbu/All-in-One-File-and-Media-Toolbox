@@ -132,7 +132,19 @@ export function applyJobs(jobs: Job[], more: boolean) {
       finished.add(job.id)
       if (job.status !== "Completed") failed.add(job.id)
       if (!stamp) stamp = Math.max(Date.now(), (jobHistory()[0]?.id ?? 0) + 1)
-      completed.push({ ...job, id: stamp++ })
+      // PDF recipes can contain thousands of pages and private metadata.
+      const op = job.options.operation
+      const options =
+        op.tool === "pdf"
+          ? {
+              ...job.options,
+              operation: {
+                ...op,
+                edit: { mode: op.edit.mode } as typeof op.edit,
+              },
+            }
+          : job.options
+      completed.push({ ...job, options, id: stamp++ })
     }
   }
   if (completed.length) {

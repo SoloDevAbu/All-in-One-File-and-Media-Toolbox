@@ -34,6 +34,7 @@ pub enum Format {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Operation {
+    Pdf { edit: Box<crate::pdf::Edit> },
     Info,
     Checksum { algorithm: Algorithm },
     Convert { format: Format },
@@ -60,6 +61,10 @@ impl Options {
                     .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)),
             "Use up to 32 letters, digits, hyphens or underscores"
         );
+        if let Operation::Pdf { edit } = &self.operation {
+            edit.validate()?;
+            ensure!(!self.overwrite, "PDF jobs preserve originals");
+        }
         if let Operation::Image { edit } = &self.operation {
             edit.validate()?;
         }
@@ -118,6 +123,7 @@ struct Convert(Format);
 
 pub fn registry(operation: Operation) -> Box<dyn Processor> {
     match operation {
+        Operation::Pdf { edit } => edit,
         Operation::Media { edit } => edit,
         Operation::Image { edit } => edit,
         Operation::Info => Box::new(Information),
@@ -264,6 +270,11 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
         validate(&task.source, false)?;
     }
     task.options.validate()?;
+    if let Operation::Pdf { edit } = &task.options.operation {
+        if edit.multiple() {
+            return crate::pdf::multiple(task, edit, ctx);
+        }
+    }
     if let Operation::Media { edit } = &task.options.operation {
         if edit.parts > 1 {
             return crate::media::split(task, edit, ctx);
@@ -324,6 +335,11 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     if let Operation::Media { edit } = &task.options.operation {
         for source in &edit.extra {
             input_bytes += source.metadata().map_or(0, |m| m.len());
+        }
+    }
+    if let Operation::Pdf { edit } = &task.options.operation {
+        for p in &edit.extra {
+            input_bytes += p.metadata()?.len();
         }
     }
     let output_bytes = path

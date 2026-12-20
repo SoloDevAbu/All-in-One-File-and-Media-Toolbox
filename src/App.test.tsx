@@ -30,6 +30,7 @@ test("duplicate selections collapse and limits apply", () => {
 })
 test("settings survive a remount", () => {
   const view = render(<App />)
+  expect(localStorage.getItem("settings.v1")).toBeNull()
   fireEvent.click(screen.getByText("Settings"))
   fireEvent.click(screen.getByText("Dark"))
   view.unmount()

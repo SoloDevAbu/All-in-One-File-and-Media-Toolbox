@@ -1,0 +1,9 @@
+/* Keep Inter for the UI. The native font stack covers other scripts in paths. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+}
+:root { --ui-font: "Inter Variable", system-ui, sans-serif; }

@@ -398,3 +398,47 @@ fn guard_upscaling_and_discard_obsolete_preview() {
         .to_string()
         .contains("megapixels"));
 }
+
+#[test]
+fn avif_orientation_metadata_and_alpha() {
+    use gamut_avif::{AvifEncoder, Mirror, Rotation};
+    use gamut_core::{Dimensions, EncodeImage, ImageRef, Rgba8};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("oriented.avif");
+    let source = frame(24, 16);
+    let icc = vec![13; 144];
+    let exif = b"II\x2a\0\x08\0\0\0\0\0\0\0\0\0";
+    for (encoder, expected) in [
+        (
+            AvifEncoder::new().with_rotation(Rotation::Ccw90),
+            image::imageops::rotate270(&source),
+        ),
+        (
+            AvifEncoder::new().with_mirror(Mirror::LeftRight),
+            image::imageops::flip_horizontal(&source),
+        ),
+        (
+            AvifEncoder::new().with_mirror(Mirror::TopBottom),
+            image::imageops::flip_vertical(&source),
+        ),
+    ] {
+        let input = ImageRef::<Rgba8>::new(
+            &source,
+            Dimensions {
+                width: 24,
+                height: 16,
+            },
+        )
+        .unwrap();
+        let bytes = encoder
+            .with_icc_profile(&icc)
+            .with_exif(exif)
+            .encode_to_vec(input)
+            .unwrap();
+        fs::write(&path, bytes).unwrap();
+        let out = read_image(&path.canonicalize().unwrap(), true).unwrap();
+        assert_eq!(out.pixels.into_rgba8(), expected);
+        assert_eq!(out.icc.as_deref(), Some(icc.as_slice()));
+        assert_eq!(out.exif.as_deref(), Some(exif.as_slice()));
+    }
+}
