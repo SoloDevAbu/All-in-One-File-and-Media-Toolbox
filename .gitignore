@@ -8,3 +8,4 @@ playwright-report/
 __pycache__/
 
 src-tauri/runtime/
+document-worker/target/

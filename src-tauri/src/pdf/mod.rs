@@ -311,3 +311,25 @@ pub fn estimate(path: &Path, edit: &Edit, valid: impl Fn() -> bool) -> Result<u6
     )?;
     Ok(stage.as_file().metadata()?.len())
 }
+
+pub(crate) use export::Batch;
+pub(crate) fn editable_text(path: &Path, spec: &str, ctx: &JobContext) -> Result<(String, usize)> {
+    let doc = open(path, "")?;
+    let selected = ranges(spec, doc.count())?
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    let mut data = String::new();
+    for (n, i) in selected.iter().enumerate() {
+        ctx.step(2 + (n * 40 / selected.len()) as u8)?;
+        if n > 0 {
+            data.push('\x0c');
+        }
+        data.push_str(&doc.text(i - 1)?);
+        ensure!(
+            data.len() <= 32 * 1024 * 1024,
+            "Select fewer pages (32 MiB text limit)"
+        );
+    }
+    Ok((data, selected.len()))
+}

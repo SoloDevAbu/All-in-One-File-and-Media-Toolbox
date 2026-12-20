@@ -1,0 +1,160 @@
+.docCard {
+  overflow: hidden;
+}
+.docBar,
+.docTools,
+.docTools label,
+.docBar button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.docBar,
+.docTools {
+  font-size: 13px;
+  min-height: 54px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.docBar svg {
+  color: var(--accent);
+  flex: none;
+}
+.docBar strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.docBar span,
+.docTools small,
+.docCard > small,
+.docMessage {
+  color: var(--muted);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.docBar b {
+  margin-left: auto;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  border-radius: 6px;
+  background: var(--wash);
+  color: var(--accent);
+  padding: 4px 9px;
+}
+.docTools {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.docTools label,
+.docTools select {
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 7px 10px;
+  min-width: 0;
+  font-weight: 450;
+  color: var(--muted);
+}
+.docTools label {
+  flex: 1;
+  max-width: 310px;
+}
+.docTools input {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  color: var(--ink);
+}
+.docTools select {
+  max-width: 50%;
+}
+.docMessage,
+.docScroll {
+  height: clamp(315px, calc(100dvh - 490px), 730px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.docMessage,
+.docScroll > p {
+  padding: 40px;
+  text-align: center;
+}
+.docPaper {
+  padding: 24px 5% 35px 2%;
+  line-height: 1.8;
+  user-select: text;
+}
+.docRow {
+  display: flex;
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  align-items: stretch;
+  min-height: 28px;
+  font-size: 14px;
+  user-select: text;
+}
+.docRow span {
+  width: 46px;
+  text-align: center;
+  user-select: none;
+  color: var(--muted);
+  font: 11px/2.3 monospace;
+}
+.docRow div {
+  flex: 1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  padding: 0 0 8px;
+}
+.docSheet .docRow > * {
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.docSheet .docRow:nth-child(even),
+.docSheet .docRow span {
+  background: var(--soft);
+}
+.docSheet .docRow[data-index="0"] div {
+  font-weight: 600;
+  background: var(--wash);
+}
+.docBottom {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  min-height: 46px;
+  padding: 6px 12px;
+}
+.docBar button {
+  padding: 6px;
+  border-radius: 7px;
+}
+.docBar button:hover {
+  background: var(--wash);
+  color: var(--accent);
+}
+.docCard > small {
+  display: block;
+  padding: 0 16px 12px;
+}
+.docSheets {
+  max-height: 130px;
+  overflow: auto;
+}
+.docNote {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 11px 13px;
+  line-height: 1.6;
+}
+.docStudio .inspectorBody > div > strong {
+  font-size: 13px;
+}
+.docStudio .inspectorBody > div > strong {
+  display: block;
+  margin-bottom: 4px;
+}

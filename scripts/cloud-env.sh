@@ -11,3 +11,4 @@ export PATH="$toolbox_usr/bin:$CARGO_HOME/bin:$PATH"
 export PKG_CONFIG_PATH="$toolbox_lib/pkgconfig:$toolbox_usr/share/pkgconfig"
 export LIBRARY_PATH="$toolbox_lib" LD_LIBRARY_PATH="$toolbox_lib"
 export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/usr/bin/chromium
+if command -v soffice >/dev/null; then export TOOLBOX_OFFICE="$(command -v soffice)"; fi

@@ -134,7 +134,7 @@ fn verify(path: &Path, count: usize, password: &str) -> Result<()> {
 }
 
 // Reserve a new directory exclusively and remove only this job's own files on failure.
-struct Batch {
+pub(crate) struct Batch {
     dir: PathBuf,
     files: Vec<PathBuf>,
     bytes: u64,
@@ -151,7 +151,7 @@ impl Drop for Batch {
     }
 }
 impl Batch {
-    fn new(task: &Task) -> Result<Self> {
+    pub(crate) fn new(task: &Task) -> Result<Self> {
         let parent = task
             .options
             .directory
@@ -184,7 +184,7 @@ impl Batch {
         }
         bail!("Output name unavailable")
     }
-    fn add(&mut self, ext: &str, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
+    pub(crate) fn add(&mut self, ext: &str, write: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
         ensure!(self.files.len() < MAX_PAGES, "Too many output files");
         validate(&self.dir, true)?;
         let f = NamedTempFile::new_in(&self.dir)?;
@@ -294,17 +294,22 @@ pub fn multiple(task: &Task, edit: &Edit, ctx: &JobContext) -> Result<Output> {
             _ => bail!("Unsupported export"),
         }
     }
-    ctx.step(99)?;
-    ensure!(
-        !batch.files.is_empty(),
-        "No supported embedded images on selected pages"
-    );
-    let input_bytes = task.source.metadata()?.len();
-    batch.done = true;
-    Ok(Output {
-        value: format!("{} files", batch.files.len()),
-        path: Some(batch.dir.clone()),
-        input_bytes,
-        output_bytes: batch.bytes,
-    })
+    batch.finish(task, ctx)
+}
+impl Batch {
+    pub(crate) fn finish(mut self, task: &Task, ctx: &JobContext) -> Result<Output> {
+        ctx.step(99)?;
+        ensure!(
+            !self.files.is_empty(),
+            "No supported embedded images on selected pages"
+        );
+        let input_bytes = task.source.metadata()?.len();
+        self.done = true;
+        Ok(Output {
+            value: format!("{} files", self.files.len()),
+            path: Some(self.dir.clone()),
+            input_bytes,
+            output_bytes: self.bytes,
+        })
+    }
 }

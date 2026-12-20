@@ -30,6 +30,7 @@ struct Workspace {
     media_clip: Mutex<Option<tempfile::NamedTempFile>>,
     media_dir: Mutex<Option<tempfile::TempDir>>,
     preview_cancel: Mutex<Arc<AtomicBool>>,
+    document_cancel: Mutex<Arc<AtomicBool>>,
     inputs: Mutex<HashMap<PathBuf, PathBuf>>,
     discovery: Mutex<Discovery>,
     updates: Arc<Mutex<Updates>>,
@@ -40,6 +41,38 @@ struct Workspace {
     fixture: tempfile::TempDir,
 }
 
+#[tauri::command]
+async fn document_view(
+    app: AppHandle,
+    path: Option<PathBuf>,
+    edit: media_toolbox::documents::Edit,
+    window: media_toolbox::documents::Window,
+) -> Result<serde_json::Value, String> {
+    let state = app.state::<Workspace>();
+    if path
+        .as_ref()
+        .is_some_and(|p| !state.inputs.lock().unwrap().contains_key(p))
+    {
+        return Err("Select a document first".into());
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    std::mem::replace(&mut *state.document_cancel.lock().unwrap(), cancel.clone())
+        .store(true, Ordering::Release);
+    tauri::async_runtime::spawn_blocking(move || {
+        media_toolbox::documents::view(
+            path.as_deref(),
+            edit,
+            window,
+            &JobContext {
+                cancel: &cancel,
+                progress: &|_| {},
+            },
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
+}
 #[tauri::command]
 async fn choose_inputs(
     app: AppHandle,
@@ -485,6 +518,54 @@ async fn pdf_fixture(app: AppHandle) -> Result<(), String> {
 
 #[cfg(feature = "native-smoke")]
 #[tauri::command]
+async fn document_fixture(app: AppHandle, kind: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        let state = app.state::<Workspace>();
+        let root = state.fixture.path().canonicalize()?;
+        let path = match kind.as_str() {
+            "slides" => {
+                let file = root.join("Field notes.odp");
+                fs::write(&file, include_bytes!("../target/test-slides.odp"))?;
+                file
+            }
+            "sheet" => {
+                let file = root.join("Studio inventory.csv");
+                let mut text = String::from("Collection,Material,Units,Location\n");
+                for i in 1..=120 {
+                    let (name, material, city) = [
+                        ("Field notes", "Cotton rag", "Lisbon"),
+                        ("Coastline", "Linen", "Oslo"),
+                        ("Still life", "Graphite", "Kyoto"),
+                        ("After rain", "Watercolor", "Dhaka"),
+                        ("Meadow", "Acrylic", "Seoul"),
+                    ][i % 5];
+                    text.push_str(&format!("{name},{material},{},{city}\n", 20 + i * 3));
+                }
+                fs::write(&file, text)?;
+                file
+            }
+            _ => {
+                let file = root.join("Field notes.txt");
+                fs::write(&file, "Field notes   /   Design series\nForm and color\nA visual study in repetition\n\nGeometry in the landscape\nA few simple shapes suggest a mountain range. Each layer changes how we read the distance between peaks.\n\nMaterial study\nLayers of translucent ink soften the horizon. We used a rough cotton paper to keep the foreground sharp.")?;
+                file
+            }
+        };
+        state
+            .discovery
+            .lock()
+            .unwrap()
+            .files(vec![path])
+            .map_err(anyhow::Error::msg)?;
+        app.emit("selection", Option::<String>::None)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
+}
+
+#[cfg(feature = "native-smoke")]
+#[tauri::command]
 async fn media_fixture(app: AppHandle, kind: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
         use media_toolbox::media::{runner, Media};
@@ -577,8 +658,9 @@ async fn media_fixture(app: AppHandle, kind: String) -> Result<(), String> {
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-bundled-media"))
     {
-        if let Err(e) =
-            media_toolbox::media::self_check().and_then(|_| media_toolbox::pdf::self_check())
+        if let Err(e) = media_toolbox::media::self_check()
+            .and_then(|_| media_toolbox::pdf::self_check())
+            .and_then(|_| media_toolbox::documents::self_check())
         {
             eprintln!("Bundled media verification failed {e:#}");
             std::process::exit(1);
@@ -626,6 +708,7 @@ fn main() {
                     let operation = match job.options.operation {
                         Operation::Media { .. } => "media",
                         Operation::Pdf { .. } => "pdf",
+                        Operation::Document { .. } => "document",
                         Operation::Info => "info",
                         Operation::Image { .. } => "image",
                         Operation::Convert { .. } => "convert",
@@ -648,6 +731,7 @@ fn main() {
                 discovery: Mutex::default(),
                 inputs: Mutex::default(),
                 preview_cancel: Mutex::default(),
+                document_cancel: Mutex::default(),
                 proxy: Mutex::default(),
                 directory: Mutex::new(directory),
                 config,
@@ -659,6 +743,12 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
+                window
+                    .state::<Workspace>()
+                    .document_cancel
+                    .lock()
+                    .unwrap()
+                    .store(true, Ordering::Release);
                 if window.state::<Workspace>().queue.busy() {
                     api.prevent_close();
                     let _ = window.emit("busy", ());
@@ -682,6 +772,7 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            document_view,
             pdf_bridge::pdf_clear,
             pdf_bridge::pdf_abort,
             pdf_bridge::pdf_view,
@@ -701,6 +792,7 @@ fn main() {
             configure,
             measure,
             media_fixture,
+            document_fixture,
             pdf_fixture,
             finish_smoke
         ])
@@ -720,6 +812,7 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        document_view,
         pdf_bridge::pdf_clear,
         pdf_bridge::pdf_abort,
         pdf_bridge::pdf_view,
