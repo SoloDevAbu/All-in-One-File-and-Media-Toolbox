@@ -1,7 +1,9 @@
 """Install the platform PDF runtime and redistribution notices."""
 import hashlib
 import io
+import os
 import platform
+import tempfile
 import subprocess
 import sys
 import zipfile
@@ -18,6 +20,26 @@ BUILDS = {
     ]
 }
 
+def wheel(url, digest, cache):
+    if cache:
+        cache.mkdir(parents=True, exist_ok=True)
+        path = cache / (digest + ".whl")
+        if path.is_file() and not path.is_symlink():
+            blob = path.read_bytes()
+            if hashlib.sha256(blob).hexdigest() == digest:
+                print("Reusing verified PDFium wheel")
+                return blob
+    blob = subprocess.check_output(["curl", "-fsSL", "--retry", "3", url])
+    if hashlib.sha256(blob).hexdigest() != digest:
+        raise SystemExit("PDFium checksum mismatch")
+    if cache:
+        with tempfile.TemporaryDirectory(dir=cache) as work:
+            tmp = Path(work) / "download.whl"
+            tmp.write_bytes(blob)
+            tmp.replace(path)
+    return blob
+
+
 def install():
     expected = "arm64" if sys.platform == "darwin" else "x86_64"
     if platform.machine().lower().replace("amd64", "x86_64") != expected:
@@ -32,9 +54,8 @@ def install():
         print("Using system PDFKit and Core Graphics")
         return
     url, digest = BUILDS[sys.platform]
-    blob = subprocess.check_output(["curl", "-fsSL", "--retry", "3", url])
-    if hashlib.sha256(blob).hexdigest() != digest:
-        raise SystemExit("PDFium checksum mismatch")
+    cache = os.environ.get("TOOLBOX_DOWNLOADS")
+    blob = wheel(url, digest, Path(cache) if cache else None)
     with zipfile.ZipFile(io.BytesIO(blob)) as archive:
         for name in archive.namelist():
             if name.endswith((".so", ".dll", ".dylib")):

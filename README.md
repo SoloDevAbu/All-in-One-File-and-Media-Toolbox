@@ -99,6 +99,8 @@ Use `pnpm dev` for browser development on port 3000 or `pnpm tauri dev` for desk
 
 ## Codex Cloud
 
+See the [development and CI guide](docs/workflow.md) for cache validation, handoffs, artifacts and private repository planning. Setup is safe to repeat in a trusted workspace. Use `bash scripts/cloud-install.sh --refresh` for immediate Debian and media rebuilds, with running app and build processes stopped.
+
 On the Debian 13 x64 image, run `bash scripts/cloud-install.sh` once and after dependency changes. Run `source scripts/cloud-env.sh` in each new Bash shell. The scripts use workspace-local Rust and Debian libraries under /workspace/.toolbox and preinstalled Chromium. For interactive browser preview run `pnpm dev --host 0.0.0.0`. Use the Cloud HTTP preview for port 3000 when available.
 
 For a headless native check, build the smoke binary as below, then run `bash scripts/cloud-display.sh node scripts/native.mjs`. The wrapper starts Xvfb and D-Bus and mounts WebKit helpers in a temporary read-only overlay. It needs user namespaces, which require running the wrapper outside the restricted command sandbox in Codex. The same wrapper can launch the normal built binary by passing its path.
@@ -106,6 +108,7 @@ For a headless native check, build the smoke binary as below, then run `bash scr
 ## Verification
 
 ```sh
+python3 scripts/test-workflow.py
 pnpm test
 pnpm build
 pnpm test:e2e

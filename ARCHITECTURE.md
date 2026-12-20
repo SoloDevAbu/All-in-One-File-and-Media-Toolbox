@@ -1,8 +1,19 @@
 # Architecture
 
+## Where to start
+
+| Area | Entry points |
+| --- | --- |
+| Shell, navigation, settings | `src/App.tsx`, `catalog.ts`, `model.ts` (local storage) |
+| Shared UI and bridge | `src/components/`, `Workspace.tsx`, `FilesPanel.tsx`, `JobList.tsx`, `jobs.ts`, `src-tauri/src/main.rs`, `src-tauri/capabilities/` |
+| Files and execution | In `src-tauri/src/` see `files.rs`, `discovery.rs`, `processing.rs::registry`, `queue.rs` (dispatch and resource budget), `updates.rs` |
+| Studio UI → Rust | `src/{images,media,pdf,documents}/` → `src-tauri/src/{imaging/,media/,pdf/,documents.rs}`. Media shares video, audio and GIF. See also `pdf_bridge.rs` and `document-worker/` |
+| Native dependencies | `scripts/build-media.sh`, `pack-media.py`, `build-avif.sh`, `pdf-runtime.py`, `build-documents.py`, `DEPENDENCIES.md` |
+| Verification and packaging | Co-located tests, `tests/`, `src-tauri/tests/`, `scripts/native.mjs`, `src-tauri/examples/`, `bench/`, `src-tauri/{tauri,media}.conf.json`, `.github/workflows/desktop.yml`, [workflow guide](docs/workflow.md) |
+
 ## Trust boundary
 
-The React catalog advertises file information, checksums, four image workspaces and the video, audio and GIF studios. Future category cards are inert. Rust handles the native dialog and drop events. Only regular files admitted in this process may be previewed or submitted. The window receives event subscribe/unsubscribe permissions. It has no general filesystem, shell, network or external navigation plugin. The packaged CSP permits local assets, inline styling, data previews and Tauri IPC.
+The React catalog advertises file information, checksums, four image workspaces and the video, audio and GIF studios, PDF tools and document conversion. Future category cards are inert. Rust handles the native dialog and drop events. Only regular files admitted in this process may be previewed or submitted. The window receives event subscribe/unsubscribe permissions. It has no general filesystem, shell, network or external navigation plugin. The packaged CSP permits local assets, inline styling, data previews and Tauri IPC.
 
 Removing files releases selection grants. A bounded record of the last 16,384 failed or cancelled job IDs and paths permits session retries without overwrite after selection changes. Paths identify files by name, not an immutable snapshot of bytes. Use trusted local directories. Selection rejects final symlinks and validates canonical paths again during processing. A storage provider can synchronize a folder independently of the application.
 
