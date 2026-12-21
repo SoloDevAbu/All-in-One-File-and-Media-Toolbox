@@ -1,4 +1,5 @@
 use super::*;
+use crate::imaging::resample;
 use image::{GrayImage, Pixel, Rgba, RgbaImage};
 
 fn brush(mask: &mut GrayImage, stroke: &Stroke, ctx: &JobContext, budget: &mut u64) -> Result<()> {
@@ -34,15 +35,7 @@ fn brush(mask: &mut GrayImage, stroke: &Stroke, ctx: &JobContext, budget: &mut u
 
 // One reduced frame and a 100 KiB mask. Exports always read the original.
 #[derive(Default)]
-pub struct Proxy(
-    Option<(
-        PathBuf,
-        std::time::SystemTime,
-        String,
-        DynamicImage,
-        Vec<u8>,
-    )>,
-);
+pub struct Proxy(Option<(PathBuf, std::time::SystemTime, String, RgbaImage, Vec<u8>)>);
 pub fn render(
     edit: &Edit,
     path: &Path,
@@ -59,12 +52,14 @@ pub fn render(
         }) {
         (img.clone(), bytes.clone())
     } else {
-        let mut img = decode(path)?;
+        let mut img = decode(path)?.into_rgba8();
         ctx.step(10)?;
-        let small = white(img.resize_exact(320, 320, imageops::FilterType::Triangle));
+        let small = white(DynamicImage::ImageRgba8(resample(&img, 320, 320, false)?));
         let bytes = session::infer(edit, slot, small, ctx)?;
         if let Some(proxy) = preview {
-            img = img.thumbnail(1200, 1200);
+            img = DynamicImage::ImageRgba8(img)
+                .thumbnail(1200, 1200)
+                .into_rgba8();
             proxy.0 = Some((
                 path.to_owned(),
                 modified,
@@ -76,7 +71,7 @@ pub fn render(
         (img, bytes)
     };
     ctx.step(45)?;
-    let mut dst = img.into_rgba8();
+    let mut dst = img;
     let (w, h) = dst.dimensions();
     let mut mask = GrayImage::from_raw(320, 320, bytes).context("Invalid model output")?;
     for v in mask.as_mut() {
@@ -101,22 +96,24 @@ pub fn render(
     let back = match edit.background.as_str() {
         "blur" => {
             let proxy = imageops::thumbnail(&dst, w.min(640), h.min(640));
-            Some(imageops::resize(
+            Some(resample(
                 &imageops::fast_blur(&proxy, edit.blur.max(1) as f32),
                 w,
                 h,
-                imageops::FilterType::Triangle,
-            ))
+                false,
+            )?)
         }
-        "image" => Some(
-            decode(
+        "image" => Some(resample(
+            &decode(
                 edit.backdrop
                     .as_ref()
                     .context("Select a background image")?,
             )?
-            .resize_to_fill(w, h, imageops::FilterType::Triangle)
             .into_rgba8(),
-        ),
+            w,
+            h,
+            true,
+        )?),
         _ => None,
     };
     let [r, g, b] = edit.color;

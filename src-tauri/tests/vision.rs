@@ -61,6 +61,22 @@ fn real_scan_layer_docx_and_existing_text() -> anyhow::Result<()> {
     let doc = lopdf::Document::load(&output)?;
     let layer = String::from_utf8(doc.get_page_content(doc.get_pages()[&1]))?;
     assert!(layer.contains("3 Tr") && layer.contains(" Tm <"), "{layer}");
+    // The source heading starts at (45,592) on a 612×792 page. Check the
+    // actual baseline in the extracted stream, allowing raster font bearings.
+    let form = layer
+        .lines()
+        .find(|line| line.to_lowercase().contains("tm <466f726d>"))
+        .expect("Form heading");
+    let transform: Vec<f32> = form
+        .split_whitespace()
+        .take(6)
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert!(
+        (transform[4] - 45. * 600. / 792.).abs() < 12.
+            && (transform[5] - 592. * 600. / 792.).abs() < 12.,
+        "{form}"
+    );
     assert!(!pdf::inspect(&output, "")?.scanned);
     let editable = export(&photo, &edit("fast", "docx"), false)?;
     let mut xml = String::new();

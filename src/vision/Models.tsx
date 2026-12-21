@@ -30,9 +30,8 @@ export default function Models({
     pending(true)
     fail("")
     try {
-      const all = await invoke<Model[]>("vision_models", {
-        id: id ?? null,
-        remove,
+      const all = await invoke<Model[]>("vision", {
+        request: { kind: "models", id: id ?? null, remove },
       })
       list(all.filter((m) => m.pack.capability === (ocr ? "ocr" : "cutout")))
       if (remove && id === value) change(ocr ? "fast" : "compact")

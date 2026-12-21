@@ -156,7 +156,9 @@ function Workspace(
     id.current++
     working(false)
     if (desktop)
-      void invoke("vision_stop", { clear }).catch((e) => fail(String(e)))
+      void invoke("vision", { request: { kind: "stop", clear } }).catch((e) =>
+        fail(String(e)),
+      )
   }
   function patch(update: Partial<Edit>) {
     if (ocr && !update.format) {
@@ -177,9 +179,8 @@ function Workspace(
     fail("")
     working(true)
     try {
-      const r = await invoke<Reply>("vision_view", {
-        path: file.path,
-        edit: recipe,
+      const r = await invoke<Reply>("vision", {
+        request: { kind: "preview", path: file.path, edit: recipe },
       })
       if (token !== id.current) return
       if (r.key) result(convertFileSrc(r.key, "pdfview"))
@@ -218,7 +219,7 @@ function Workspace(
     return () => {
       window.removeEventListener("paste", paste)
       id.current++
-      void invoke("vision_stop", { clear: true })
+      void invoke("vision", { request: { kind: "stop", clear: true } })
     }
   }, [ocr])
   const batch = paths.length > 1

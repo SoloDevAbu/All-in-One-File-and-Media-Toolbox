@@ -16,6 +16,13 @@ fn pin(name: &str, filename: &str) {
 }
 fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
+    if os == "windows"
+        && std::env::var("PROFILE").as_deref() == Ok("release")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+    {
+        // Ask LINK to fold identical functions exposed by earlier passes.
+        println!("cargo:rustc-link-arg-bin=media-toolbox=/OPT:REF,ICF=5");
+    }
     pin(
         "VISION_WORKER",
         if os == "windows" {

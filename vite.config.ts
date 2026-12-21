@@ -8,7 +8,8 @@ import { defineConfig } from "vitest/config"
 
 const platform = process.env.TAURI_ENV_PLATFORM ?? process.platform
 const apple = platform === "macos" || platform === "darwin"
-const font = apple ? "apple-font" : "inter"
+const windows = platform === "windows" || platform === "win32"
+const font = apple || windows ? "system-font" : "inter"
 
 // Apple disk images compress raw text better. Keep the normal Tauri provider
 // on macOS so startup never needs to inflate the dashboard bundle.

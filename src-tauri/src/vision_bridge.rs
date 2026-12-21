@@ -4,101 +4,102 @@ use serde_json::Value;
 use std::io::Write;
 use tauri::ipc::{InvokeBody, Request};
 
-#[tauri::command]
-pub async fn vision_models(
-    app: AppHandle,
-    id: Option<String>,
-    remove: bool,
-) -> Result<Value, String> {
-    let dir = app.state::<Workspace>().models();
-    let src = if id.is_some() && !remove {
-        let Some(file) = AsyncFileDialog::new()
-            .add_filter("Local model", &["onnx", "traineddata"])
-            .pick_file()
-            .await
-        else {
-            return Ok(models::list(&dir));
-        };
-        Some(file.path().to_owned())
-    } else {
-        None
-    };
-    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<Value> {
-        if let Some(id) = id {
-            models::pack(&id)?.change(&dir, src.as_deref())?;
-        }
-        Ok(models::list(&dir))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum RequestKind {
+    Models { id: Option<String>, remove: bool },
+    Stop { clear: bool },
+    Source { path: PathBuf },
+    Preview { path: PathBuf, edit: Box<Edit> },
 }
+
+// One command and blocking dispatch for the interactive workspace. Cancellation
+// must be signalled before waiting for the worker or acquiring its proxy.
 #[tauri::command]
-pub async fn vision_stop(app: AppHandle, clear: bool) -> Result<(), String> {
+pub async fn vision(app: AppHandle, request: RequestKind) -> Result<Value, String> {
+    use RequestKind::*;
     let state = app.state::<Workspace>();
-    state
-        .vision_cancel
-        .lock()
-        .unwrap()
-        .store(true, Ordering::Release);
-    if clear {
-        tauri::async_runtime::spawn_blocking(move || {
-            *app.state::<Workspace>().vision_proxy.lock().unwrap() = Default::default();
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-#[tauri::command]
-pub async fn vision_source(app: AppHandle, path: PathBuf) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<String> {
-        let _guard = PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
-        anyhow::ensure!(
-            app.state::<Workspace>()
-                .inputs
+    let mut src = None;
+    let token = match &request {
+        Models {
+            id: Some(_),
+            remove: false,
+        } => {
+            let Some(file) = AsyncFileDialog::new()
+                .add_filter("Local model", &["onnx", "traineddata"])
+                .pick_file()
+                .await
+            else {
+                return Ok(models::list(&state.models()));
+            };
+            src = Some(file.path().to_owned());
+            None
+        }
+        Stop { clear } => {
+            state
+                .vision_cancel
                 .lock()
                 .unwrap()
-                .contains_key(&path),
-            "Select an image"
-        );
-        let img = media_toolbox::imaging::read_image(&path, false)?
-            .pixels
-            .thumbnail(1200, 1200);
-        let mut bytes = Vec::new();
-        files::write_png(&img, &mut bytes)?;
-        app.state::<pdf_bridge::Views>().store(bytes)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())
-}
-#[tauri::command]
-pub async fn vision_view(
-    app: AppHandle,
-    path: PathBuf,
-    mut edit: Box<Edit>,
-) -> Result<Value, String> {
-    let state = app.state::<Workspace>();
-    state.allow_vision(&mut edit, std::slice::from_ref(&path))?;
-    let cancel = Arc::new(AtomicBool::new(false));
-    std::mem::replace(&mut *state.vision_cancel.lock().unwrap(), cancel.clone())
-        .store(true, Ordering::Release);
-    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<Value> {
-        let ctx = JobContext {
-            cancel: &cancel,
-            progress: &|_| {},
-        };
-        let (mut data, image) = edit.preview(
-            &mut app.state::<Workspace>().vision_proxy.lock().unwrap(),
-            &path,
-            &ctx,
-        )?;
-        anyhow::ensure!(!cancel.load(Ordering::Acquire), "Cancelled");
-        if let Some(img) = image {
-            data["key"] = app.state::<pdf_bridge::Views>().store(img)?.into();
+                .store(true, Ordering::Release);
+            if !clear {
+                return Ok(Value::Null);
+            }
+            None
         }
-        Ok(data)
+        Preview { .. } => {
+            let cancel = Arc::new(AtomicBool::new(false));
+            std::mem::replace(&mut *state.vision_cancel.lock().unwrap(), cancel.clone())
+                .store(true, Ordering::Release);
+            Some(cancel)
+        }
+        _ => None,
+    };
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<Value> {
+        let state = app.state::<Workspace>();
+        let views = app.state::<pdf_bridge::Views>();
+        match request {
+            Models { id, .. } => {
+                let dir = state.models();
+                if let Some(id) = id {
+                    models::pack(&id)?.change(&dir, src.as_deref())?;
+                }
+                Ok(models::list(&dir))
+            }
+            Stop { .. } => {
+                *state.vision_proxy.lock().unwrap() = Default::default();
+                Ok(Value::Null)
+            }
+            Source { path } => {
+                let _guard = PREVIEW.lock().unwrap_or_else(|e| e.into_inner());
+                anyhow::ensure!(
+                    state.inputs.lock().unwrap().contains_key(&path),
+                    "Select an image"
+                );
+                let img = media_toolbox::imaging::read_image(&path, false)?
+                    .pixels
+                    .thumbnail(1200, 1200);
+                let mut bytes = Vec::new();
+                files::write_png(&img, &mut bytes)?;
+                Ok(views.store(bytes)?.into())
+            }
+            Preview { path, mut edit } => {
+                state
+                    .allow_vision(&mut edit, std::slice::from_ref(&path))
+                    .map_err(anyhow::Error::msg)?;
+                let cancel = token.expect("Preview token");
+                let ctx = JobContext {
+                    cancel: &cancel,
+                    progress: &|_| {},
+                };
+                let (mut data, image) =
+                    edit.preview(&mut state.vision_proxy.lock().unwrap(), &path, &ctx)?;
+                anyhow::ensure!(!cancel.load(Ordering::Acquire), "Cancelled");
+                if let Some(img) = image {
+                    data["key"] = views.store(img)?.into();
+                }
+                Ok(data)
+            }
+        }
     })
     .await
     .map_err(|e| e.to_string())?

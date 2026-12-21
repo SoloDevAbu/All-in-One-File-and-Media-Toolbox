@@ -180,6 +180,20 @@ jobs:
             reports/
             test-results/
             playwright-report/
+      - name: Remove local Cargo registry prefixes from packaged diagnostics
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          root = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "registry/src"
+          key = "CARGO_TARGET_" + "${{ matrix.target }}".replace("-", "_").upper() + "_RUSTFLAGS"
+          flags = os.environ.get(key, "").split()
+          for registry in sorted(root.glob("index.crates.io-*")):
+              if registry.is_dir() and not any(c.isspace() for c in str(registry)):
+                  flags.append(f"--remap-path-prefix={registry}=crates")
+          if flags:
+              with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+                  print(key + "=" + " ".join(flags), file=env)
       - name: Package release
         run: pnpm tauri build --config src-tauri/media.conf.json --config scripts/ci-frontend.json --target ${{ matrix.target }} --bundles ${{ matrix.bundle }} -- --locked
       - name: Install Windows package and verify x64 executable

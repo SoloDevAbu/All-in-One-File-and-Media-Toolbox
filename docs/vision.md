@@ -4,7 +4,7 @@ Open **OCR & AI Tools** or search for **Text Recognition** or **Background Remov
 
 ## Text Recognition
 
-Add a screenshot, static image or unlocked PDF. You can also paste a PNG screenshot with Ctrl or Command + V. Choose an output folder for pasted images. The temporary source is removed on deselection from the file list or normal exit. Keep it in the list until processing finishes. The app accepts up to eight pastes of 16 MiB each.
+Add a screenshot, static image or unlocked PDF. You can also paste a PNG screenshot with Ctrl or Command + V. Choose an output folder for pasted images. The temporary source is removed when removed from the file list or normal exit. Keep it in the list until processing finishes. The app accepts up to eight pastes of 16 MiB each.
 
 Drag to read a region, or choose Full page. Use the thumbnail strip to inspect a page. The page range controls which pages are processed, for example `1-3,5`. The same relative crop applies to each. Straightening and automatic orientation are enabled by default. Noise filtering may remove fine punctuation. Check low-confidence words manually.
 

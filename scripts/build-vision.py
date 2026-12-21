@@ -85,6 +85,11 @@ add_executable(toolbox-vision "{root.as_posix()}/vision/worker.cpp")
 target_compile_features(toolbox-vision PRIVATE cxx_std_17)
 target_include_directories(toolbox-vision PRIVATE "{(work / ort).as_posix()}/include")
 target_link_libraries(toolbox-vision PRIVATE libtesseract ${{CMAKE_DL_LIBS}})
+if(MSVC)
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+  include(InstallRequiredSystemLibraries)
+  file(WRITE "${{CMAKE_BINARY_DIR}}/vision-crt.txt" "${{CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}}")
+endif()
 """)
 cmake("-S", tess, "-B", tb, *opts, f"-DCMAKE_PREFIX_PATH={prefix}",
       "-DBUILD_TRAINING_TOOLS=OFF", "-DDISABLE_CURL=ON", "-DDISABLE_ARCHIVE=ON",
@@ -92,7 +97,21 @@ cmake("-S", tess, "-B", tb, *opts, f"-DCMAKE_PREFIX_PATH={prefix}",
 cmake("--build", tb, "--config", "Release", "--target", "toolbox-vision", "--parallel", "4")
 worker = next(tb.rglob("toolbox-vision.exe" if win else "toolbox-vision"))
 shutil.copy(worker, runtime)
-if not win:
+if win:
+    # ONNX Runtime depends on the MSVC release CRT even with a static OCR
+    # build. Use the toolchain's app-local redist list, never System32.
+    copied = set()
+    for item in (tb / "vision-crt.txt").read_text().split(";"):
+        path = Path(item)
+        if path.name.lower().startswith(("vcruntime140", "msvcp140", "concrt140")):
+            if path.parent.name != "Microsoft.VC143.CRT" or path.suffix.lower() != ".dll":
+                raise ValueError(f"Unexpected CRT origin {path}")
+            shutil.copy(path, runtime)
+            copied.add(path.name.lower())
+    required = {"msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"}
+    if not required.issubset(copied):
+        raise RuntimeError(f"Missing x64 VS 2022 release redistributables: {required - copied}")
+else:
     subprocess.run(["strip", runtime / worker.name], check=True)
     if sys.platform == "darwin":
         subprocess.run(["codesign", "-fs", "-", runtime / worker.name], check=True)
@@ -110,7 +129,7 @@ notices = {
                          "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"),
     "English best (optional)": fetch("tessdata_best.txt", raw+"tesseract-ocr/tessdata_best/main/LICENSE",
                                    "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"),
-    "U-2-Net (Qin et al.)": fetch("U2-LICENSE", raw+"xuebinqin/U-2-Net/master/LICENSE",
+    "U-2-Net (Qin et al.), https://github.com/xuebinqin/U-2-Net. Converted to ONNX by rembg.": fetch("U2-LICENSE", raw+"xuebinqin/U-2-Net/master/LICENSE",
                                  "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"),
     "rembg ONNX conversions": fetch("rembg.txt", raw+"danielgatis/rembg/master/LICENSE.txt",
                                     "90a3215072968fd304669c5389f04f1274a587abdd0507d99dead0f5511f8999"),

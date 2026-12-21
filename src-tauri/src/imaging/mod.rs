@@ -8,6 +8,7 @@ use crate::processing::{JobContext, Processor};
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 pub use decode::{avif_hint, read_image, svg_hint, Source};
+pub(crate) use geometry::resample;
 use image::{GenericImageView, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::{

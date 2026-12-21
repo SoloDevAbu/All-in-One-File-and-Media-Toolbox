@@ -6,7 +6,7 @@ mod ocr;
 mod session;
 use crate::processing::{JobContext, Processor};
 use anyhow::{ensure, Context, Result};
-use image::{imageops, DynamicImage, ImageFormat};
+use image::{imageops, DynamicImage};
 use serde::{Deserialize, Serialize};
 use session::Worker;
 use std::{
@@ -15,7 +15,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Stroke {
     restore: bool,
@@ -27,17 +27,30 @@ pub struct Stroke {
 pub struct Edit {
     pub model: String,
     pub format: String,
+    // Notifications and history only need model and format.
+    #[serde(skip_serializing)]
     pub flags: u8,
+    #[serde(skip_serializing)]
     pub pages: String,
+    #[serde(skip_serializing)]
     pub region: Option<[f32; 4]>,
+    #[serde(skip_serializing)]
     pub text: Option<String>,
+    #[serde(skip_serializing)]
     pub background: String,
+    #[serde(skip_serializing)]
     pub backdrop: Option<PathBuf>,
+    #[serde(skip_serializing)]
     pub color: [u8; 3],
+    #[serde(skip_serializing)]
     pub smooth: u8,
+    #[serde(skip_serializing)]
     pub feather: u8,
+    #[serde(skip_serializing)]
     pub shift: i16,
+    #[serde(skip_serializing)]
     pub blur: u8,
+    #[serde(skip_serializing)]
     pub strokes: Vec<Stroke>,
     #[serde(skip)]
     pub dir: PathBuf,
@@ -135,9 +148,7 @@ impl Edit {
                 Ok((serde_json::json!({"pages":pages}), None))
             } else {
                 let img = cutout::render(self, path, slot, ctx, Some(proxy))?;
-                let mut bytes = std::io::Cursor::new(Vec::new());
-                img.write_to(&mut bytes, ImageFormat::Png)?;
-                Ok((serde_json::json!({}), Some(bytes.into_inner())))
+                Ok((serde_json::json!({}), Some(crate::imaging::png(&img)?)))
             }
         })
     }
@@ -166,18 +177,20 @@ impl Processor for Edit {
                 ))
             } else {
                 let img = cutout::render(self, path, slot, ctx, None)?;
-                img.write_to(
-                    stage,
-                    if self.format == "png" {
-                        ImageFormat::Png
-                    } else {
-                        ImageFormat::WebP
-                    },
-                )?;
+                let (w, h) = img.dimensions();
+                // Reuse the PNG writer. Generic format dispatch instantiates every
+                // enabled encoder for each new writer type, including unused codecs.
+                if self.format == "png" {
+                    crate::files::write_png(&DynamicImage::ImageRgba8(img), stage)?;
+                } else {
+                    use image::{ExtendedColorType, ImageEncoder};
+                    image::codecs::webp::WebPEncoder::new_lossless(
+                        stage as &mut dyn std::io::Write,
+                    )
+                    .write_image(&img, w, h, ExtendedColorType::Rgba8)?;
+                }
                 Ok(format!(
-                    "{} × {} • lossless {}",
-                    img.width(),
-                    img.height(),
+                    "{w} × {h} • lossless {}",
                     self.format.to_uppercase()
                 ))
             }

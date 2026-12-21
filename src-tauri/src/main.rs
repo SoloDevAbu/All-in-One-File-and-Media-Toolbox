@@ -857,10 +857,7 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
-            vision_bridge::vision_source,
-            vision_bridge::vision_view,
-            vision_bridge::vision_models,
-            vision_bridge::vision_stop,
+            vision_bridge::vision,
             vision_bridge::vision_paste,
             file_views::rename_preview,
             file_views::rename_page,
@@ -918,10 +915,7 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
-        vision_bridge::vision_source,
-        vision_bridge::vision_view,
-        vision_bridge::vision_models,
-        vision_bridge::vision_stop,
+        vision_bridge::vision,
         vision_bridge::vision_paste,
         file_views::rename_preview,
         file_views::rename_page,

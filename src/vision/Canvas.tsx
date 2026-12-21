@@ -45,7 +45,9 @@ export default function Canvas({
       ? view<{ pages: number }>(file.path, "", { kind: "info" }).then((v) => {
           if (live) total(v.pages)
         })
-      : invoke<string>("vision_source", { path: file.path }).then((key) => {
+      : invoke<string>("vision", {
+          request: { kind: "source", path: file.path },
+        }).then((key) => {
           if (live) show(convertFileSrc(key, "pdfview"))
         })
     result.catch((e) => {

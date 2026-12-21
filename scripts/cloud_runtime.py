@@ -104,6 +104,20 @@ def prepare_media(stage, base):
     return stage / "src-tauri/runtime"
 
 
+def check_runtime(runtime, allowed):
+    # Subsequent installers verify and refresh their own files. Only exact
+    # Linux vision artifacts may coexist with a reused media build.
+    allowed.update(("libpdfium.so", "toolbox-documents", "document-NOTICES.txt", "file-NOTICES.txt",
+                    "toolbox-vision", "libonnxruntime.so.1.23.2", "VISION-NOTICES.txt",
+                    "eng.traineddata", "u2netp.onnx"))
+    allowed.update(p.name for p in (ROOT / "docs/media-notices").iterdir())
+    for existing in runtime.iterdir():
+        if (existing.is_symlink() or not existing.is_file() or
+                (existing.name not in allowed and
+                 not existing.name.startswith(("pdf-", "pdfium-")))):
+            raise ValueError(f"Unexpected runtime entry {existing}. Move it aside and retry.")
+
+
 def prepare(name, base, refresh):
     start = time.monotonic()
     folder = base / name
@@ -137,14 +151,7 @@ def prepare(name, base, refresh):
         if runtime.is_symlink():
             raise ValueError("Unexpected runtime symlink")
         runtime.mkdir(exist_ok=True)
-        allowed = {p.name for p in folder.iterdir()}
-        allowed.update(("libpdfium.so", "toolbox-documents", "document-NOTICES.txt"))
-        allowed.update(p.name for p in (ROOT / "docs/media-notices").iterdir())
-        for existing in runtime.iterdir():
-            if (existing.is_symlink() or not existing.is_file() or
-                    (existing.name not in allowed and
-                     not existing.name.startswith(("pdf-", "pdfium-")))):
-                raise ValueError(f"Unexpected runtime entry {existing}. Move it aside and retry.")
+        check_runtime(runtime, {p.name for p in folder.iterdir()})
         for src in folder.iterdir():
             dst = runtime / src.name
             if src.is_symlink() or dst.is_symlink():
