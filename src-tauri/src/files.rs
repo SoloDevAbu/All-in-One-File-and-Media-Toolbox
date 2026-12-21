@@ -4,7 +4,7 @@ use image::{DynamicImage, ImageFormat};
 use serde::Serialize;
 use std::{
     fs::File,
-    io::{BufReader, Cursor, Read, Seek},
+    io::{BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -129,12 +129,15 @@ pub fn decode(path: &Path) -> Result<DynamicImage> {
     Ok(crate::imaging::read_image(path, false)?.pixels)
 }
 
+// A single PNG instantiation for thumbnails, exports and bundled probes.
+// Generic format dispatch linked every enabled encoder for each writer type.
+pub fn write_png(image: &DynamicImage, writer: &mut dyn Write) -> image::ImageResult<()> {
+    image.write_with_encoder(image::codecs::png::PngEncoder::new(writer))
+}
+
 pub fn thumbnail(path: &Path) -> Result<String> {
     let preview = decode(path)?.thumbnail(128, 128);
-    let mut data = Cursor::new(Vec::new());
-    preview.write_to(&mut data, ImageFormat::Png)?;
-    Ok(format!(
-        "data:image/png;base64,{}",
-        STANDARD.encode(data.into_inner())
-    ))
+    let mut data = Vec::new();
+    write_png(&preview, &mut data)?;
+    Ok(format!("data:image/png;base64,{}", STANDARD.encode(data)))
 }

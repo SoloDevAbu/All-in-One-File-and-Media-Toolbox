@@ -24,6 +24,45 @@ pub struct Job {
     pub output: Option<Output>,
     pub error: Option<String>,
 }
+impl Options {
+    fn snapshot(&self) -> Options {
+        let operation = match &self.operation {
+            Operation::Metadata { edit } => Operation::Metadata {
+                edit: Box::new(crate::metadata::Edit {
+                    action: edit.action.clone(),
+                    ..Default::default()
+                }),
+            },
+            Operation::Rename { .. } => Operation::Rename {
+                edit: Default::default(),
+            },
+            Operation::Archive { edit } => Operation::Archive {
+                edit: Box::new(crate::archive::Edit {
+                    action: edit.action.clone(),
+                    format: edit.format.clone(),
+                    level: edit.level,
+                    max_mib: edit.max_mib,
+                    max_entries: edit.max_entries,
+                    ..Default::default()
+                }),
+            },
+            Operation::Pdf { edit } => Operation::Pdf {
+                edit: Box::new(crate::pdf::Edit {
+                    mode: edit.mode.clone(),
+                    ..Default::default()
+                }),
+            },
+            _ => self.operation.clone(),
+        };
+        Options {
+            operation,
+            directory: self.directory.clone(),
+            suffix: self.suffix.clone(),
+            overwrite: self.overwrite,
+            report: self.report,
+        }
+    }
+}
 impl Job {
     fn for_retry(&mut self, task: &Task) {
         if let Operation::Pdf { edit } = &task.options.operation {
@@ -113,24 +152,7 @@ impl Queue {
             state.next += 1;
             // Only unsuccessful terminal updates need the plan for retry. Keep credentials
             // inside Task even while a client is slow to drain updates.
-            let mut options = task.options.clone();
-            if let Operation::Metadata { edit } = &mut options.operation {
-                edit.set.clear();
-                edit.remove.clear();
-            }
-            if let Operation::Rename { edit } = &mut options.operation {
-                **edit = Default::default();
-            }
-            if let Operation::Archive { edit } = &mut options.operation {
-                edit.password = Default::default();
-                edit.members.clear();
-            }
-            if let Operation::Pdf { edit } = &mut options.operation {
-                **edit = crate::pdf::Edit {
-                    mode: edit.mode.clone(),
-                    ..Default::default()
-                };
-            }
+            let options = task.options.snapshot();
             let job = Job {
                 id: state.next,
                 source: task.source.clone(),
@@ -173,15 +195,20 @@ impl Queue {
                 let mut state = self.state.lock().unwrap();
                 let Some(next) = state.next_task() else {
                     state.workers -= 1;
+                    if state.waiting.is_empty() && state.waiting.capacity() > 1024 {
+                        state.waiting = VecDeque::new();
+                    }
                     return;
                 };
                 next
             };
             let last = std::cell::Cell::new(None::<Instant>);
             job.status = "Running";
-            let highest = std::cell::Cell::new(0);
+            // The synchronous callback borrows this worker's snapshot. Only
+            // the receiving update buffer needs to own a separate copy.
+            let running = std::cell::RefCell::new(job);
             let progress = |percent| {
-                if percent <= highest.get() {
+                if percent <= running.borrow().progress {
                     return;
                 }
                 if last
@@ -190,12 +217,10 @@ impl Queue {
                 {
                     return;
                 }
-                highest.set(percent);
+                let mut current = running.borrow_mut();
+                current.progress = percent;
                 last.set(Some(Instant::now()));
-                (self.notify)(&Job {
-                    progress: percent,
-                    ..job.clone()
-                })
+                (self.notify)(&current)
             };
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 process(
@@ -207,6 +232,7 @@ impl Queue {
                 )
             }))
             .unwrap_or_else(|_| Err(anyhow::anyhow!("Processing interrupted")));
+            let mut job = running.into_inner();
             match result {
                 Ok(output) => {
                     job.output = Some(output);
@@ -225,6 +251,8 @@ impl Queue {
                 }
             }
             if job.status != "Completed" {
+                // Failed and cancelled jobs have no committed output.
+                job.progress = 0;
                 job.for_retry(&task)
             }
             (self.notify)(&job);
@@ -315,5 +343,41 @@ impl State {
         let flag = Arc::new(AtomicBool::new(false));
         self.running.insert(pending.job.id, (flag.clone(), image));
         Some((pending, flag))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_selection_stays_out_of_notifications() {
+        let options = Options {
+            operation: Operation::Archive {
+                edit: Box::new(crate::archive::Edit {
+                    action: "extract".into(),
+                    format: "zip".into(),
+                    selected: vec!["entry".into(); 10_000],
+                    members: vec![("path".into(), "name".into()); 10_000],
+                    ..Default::default()
+                }),
+            },
+            directory: None,
+            report: false,
+            suffix: String::new(),
+            overwrite: false,
+        };
+        let snapshot = options.snapshot();
+        assert!(serde_json::to_vec(&snapshot).unwrap().len() < 512);
+        let Operation::Archive { edit } = snapshot.operation else {
+            panic!()
+        };
+        assert_eq!(edit.selected.capacity(), 0);
+        assert_eq!(edit.members.capacity(), 0);
+        assert_eq!(edit.action, "extract");
+        let Operation::Archive { edit } = options.operation else {
+            panic!()
+        };
+        assert_eq!(edit.selected.len(), 10_000);
     }
 }

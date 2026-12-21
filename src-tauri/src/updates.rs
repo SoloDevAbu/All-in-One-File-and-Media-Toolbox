@@ -62,6 +62,12 @@ impl Updates {
             .drain(..self.order.len().min(256))
             .map(|id| self.latest.remove(&id).unwrap())
             .collect();
+        // A terminal 10,000-job burst can otherwise pin both high-water
+        // allocations for the lifetime of the application. Keep retry grants.
+        if self.order.is_empty() && self.latest.capacity() > 1024 {
+            self.order = VecDeque::new();
+            self.latest = HashMap::new();
+        }
         Page {
             jobs,
             more: !self.order.is_empty(),
@@ -113,5 +119,8 @@ mod tests {
             }
         }
         assert_eq!(total, 10000);
+        assert_eq!(buffer.latest.capacity(), 0);
+        assert_eq!(buffer.order.capacity(), 0);
+        assert!(buffer.can_retry(1, Path::new("source")));
     }
 }

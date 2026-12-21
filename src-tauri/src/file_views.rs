@@ -203,6 +203,7 @@ pub async fn rename_commit(app: AppHandle, id: String, undo: bool) -> Result<(),
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Workspace>();
         let path = state.config.with_file_name("rename-v1.json");
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         let journal = if undo {
             Journal::load(&path)
                 .map_err(|e| e.to_string())?

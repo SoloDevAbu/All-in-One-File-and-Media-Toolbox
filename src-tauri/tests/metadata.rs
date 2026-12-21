@@ -25,7 +25,6 @@ fn apply(p: &Path, action: &str, set: &[(&str, &str)], remove: &[&str]) -> Resul
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
         remove: remove.iter().map(|s| s.to_string()).collect(),
-        ..Default::default()
     };
     let task = Task {
         source: p.into(),

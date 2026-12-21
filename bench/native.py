@@ -27,7 +27,7 @@ def webkit():
     }
 
 
-def sample(root, excluded):
+def sample(root, excluded, details=None, *, names=False):
     members = {root, *root.children(recursive=True)}
     for pid in webkit() - excluded:
         try:
@@ -39,11 +39,36 @@ def sample(root, excluded):
     for process in members:
         try:
             times = process.cpu_times()
-            rss += process.memory_info().rss
+            size = process.memory_info().rss
+            rss += size
+            if details is not None:
+                key = "desktop" if process.pid == root.pid else "helpers"
+                if names and key == "helpers":
+                    key = process.name().lower()
+                details[key] = details.get(key, 0) + size / MIB
             cpu[process.pid] = times.user + times.system
         except psutil.NoSuchProcess:
             continue
     return rss / MIB, cpu
+
+
+def recovery_stats(samples):
+    # Stop half a second before exit so teardown can't masquerade as recovery.
+    if not samples or samples[-1][0] - samples[0][0] < 2:
+        raise RuntimeError("Missing settled post-processing interval")
+    tail = [(rss, parts) for t, rss, parts in samples if 0.5 <= samples[-1][0] - t <= 1.5]
+    if len(tail) < 2:
+        raise RuntimeError("Too few post-processing samples")
+    totals = {}
+    for _, parts in tail:
+        for name, rss in parts.items():
+            if name.startswith(("toolbox-documen", "ffmpeg", "ffprobe")):
+                raise RuntimeError("Processing worker survived workspace closure")
+            totals[name] = totals.get(name, 0) + rss
+    return (
+        round(sum(r for r, _ in tail) / len(tail), 3),
+        {k: round(v / len(tail), 2) for k, v in totals.items()},
+    )
 
 
 def measure(binary, folder, count):
@@ -65,6 +90,8 @@ def measure(binary, folder, count):
     idle = []
     settled = []
     peak = 0
+    idle_desktop = []
+    recovered = []
 
     def read():
         for line in app.stdout:
@@ -79,7 +106,8 @@ def measure(binary, folder, count):
     try:
         while app.poll() is None:
             try:
-                rss, cpu = sample(root, excluded)
+                parts = {}
+                rss, cpu = sample(root, excluded, parts, names="recovery_cycles" in data)
             except psutil.NoSuchProcess:
                 break
             peak = max(peak, rss)
@@ -89,8 +117,11 @@ def measure(binary, folder, count):
             since_ready = elapsed - data.get("startup_ms", 1e9) / 1000
             if 0.5 < since_ready < 61.8 and not data.get("active"):
                 idle.append((elapsed, rss, cpu))
+                idle_desktop.append(parts["desktop"])
             if 8.5 < since_ready < 69.8 and not data.get("active"):
                 settled.append((elapsed, rss, cpu))
+            if data.get("recovery_cycles"):
+                recovered.append((elapsed, rss, parts))
             time.sleep(0.2 if 0 < since_ready < 69 else 0.04)
         reader.join(5)
         if app.wait(timeout=5) or data.get("count") != count:
@@ -113,7 +144,11 @@ def measure(binary, folder, count):
 
     duration, idle_cpu = usage(idle)
     settled_duration, settled_cpu = usage(settled)
+    recovery, components = recovery_stats(recovered)
     data.update(
+        idle_desktop_mib=sum(idle_desktop) / len(idle_desktop),
+        recovery_mib=recovery,
+        recovery_components_mib=components,
         peak_mib=peak,
         idle_seconds=duration,
         idle_cpu_pct=idle_cpu,
@@ -139,5 +174,11 @@ if __name__ == "__main__":
             raise
         if max(result["rendered"], result["jobs_rendered"]) > 64:
             raise RuntimeError("Row virtualization budget exceeded")
+        stages = {k: result.get(k) for k in (
+            "main_to_setup_ms", "setup_ms", "main_to_load_ms", "dom_interactive_ms",
+            "dom_content_ms", "render_start_ms", "page_sample_ms", "idle_desktop_mib",
+            "recovery_cycles", "recovery_mib", "recovery_components_mib",
+        )}
+        print("::notice::STAGES", count, json.dumps(stages))
         print(json.dumps(result))
         Path(sys.argv[3]).write_text(json.dumps(result, indent=2) + "\n")

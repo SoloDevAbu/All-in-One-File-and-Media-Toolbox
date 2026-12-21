@@ -88,3 +88,17 @@ The desktop loads each studio on entry. `file_views.rs` owns cancellation tokens
 ### Desktop frontend resources
 
 Vite leaves the browser distribution intact and writes a second tree under `dist/native` for Tauri. On Windows and Linux only JS and CSS are zlib-compressed. Apple builds embed ordinary Vite output using the default Tauri provider because DMG compression works better on raw text. The bundler checks each byte round-trip. `src-tauri/src/assets.rs` wraps the embedded provider on Windows and Linux and expands a requested text chunk into a length-bounded buffer using the existing flate2 dependency. The index, fonts and images follow the normal embedding path. Tauri still generates the CSP and manages the asset scope. No extraction directory, auxiliary service or persistent decoded cache is needed. The CI build fingerprint covers both trees.
+
+## Phase 5.1 lifecycle
+
+The entry module mounts the dashboard and reads validated settings once. Queue configuration returns the saved output directory in the same IPC reply. Destination and rename journal writes create the configuration directory when needed. No process enumerator, archive, document, PDF, image or media job starts with the shell. File selection starts importing the virtualized list in parallel with the native picker or discovery. Desktop studios load on navigation. The local browser harness still preloads its offline assets before disconnecting.
+
+The processing registry borrows a task's immutable operation for its entire synchronous run. Metadata copy extensions come from the admitted input. Progress callbacks borrow the worker snapshot. The IPC coalescer owns its own copy. Snapshot construction omits large archive tables, rename journals, passwords, PDF page arrays and metadata edits. The actual job retains the full recipe. Existing retry policies still apply. Empty high-water queue buffers are released after large bursts without discarding retry grants. Replacing or unmounting a video detaches the media source and stops its decoder, alongside request cancellation and object URL cleanup.
+
+### Future engine boundaries
+
+Phase 6 can follow the existing single-use file worker and queue lifecycle. No model, OCR dependency or inference runtime is included here.
+
+1. Route an approved recipe through the same input grants, scheduler, private staging, cancellation and publication checks. Require a local manifest with a version, target architecture, model and runtime digests, supported schema, memory estimate and license notices. Authenticate the manifest against a trusted distribution key. Validate file lengths, digests and paths before loading. Treat missing, incompatible or modified components as unavailable. Never silently fetch them.
+2. Start with one isolated CPU or GPU inference session at a time, reserving memory for the model, scratch tensors and decoded input before launch. Use bounded pages or tiles and backpressure. Share a loaded model only within an explicitly bounded batch. Check cancellation between items and terminate the process group on unresponsive work. Wait for exit, release resources and delete staging before retry.
+3. Measure the full tree, accelerator memory, first-use latency and recovery. Prefer process exit after a batch until reuse has a measured benefit and a tested idle deadline. An independently packaged component would require an approved offline installation and integrity plan, including full installed and distributable size accounting. No change to mandatory bundled engines or release policy is implied.

@@ -337,7 +337,6 @@ async fn preview(app: AppHandle, path: PathBuf) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
 fn output_directory(state: State<Workspace>) -> Option<PathBuf> {
     state.directory.lock().unwrap().clone()
 }
@@ -356,6 +355,7 @@ async fn choose_output(
         Some(files::selected(dir.path(), true).map_err(|e| e.to_string())?)
     };
     let mut current = state.directory.lock().unwrap();
+    fs::create_dir_all(state.config.parent().unwrap()).map_err(|e| e.to_string())?;
     let mut temp = tempfile::NamedTempFile::new_in(state.config.parent().unwrap())
         .map_err(|e| e.to_string())?;
     serde_json::to_writer(&mut temp, &dir).map_err(|e| e.to_string())?;
@@ -396,8 +396,9 @@ fn memory_hint(window: tauri::WebviewWindow, idle: bool) {
 }
 
 #[tauri::command]
-fn configure(state: State<Workspace>, limit: usize) -> Result<(), String> {
-    state.queue.configure(limit).map_err(|e| e.to_string())
+fn configure(state: State<Workspace>, limit: usize) -> Result<Option<PathBuf>, String> {
+    state.queue.configure(limit).map_err(|e| e.to_string())?;
+    Ok(output_directory(state))
 }
 #[tauri::command]
 fn cancel(state: State<Workspace>, id: u64) {
@@ -671,6 +672,8 @@ async fn media_fixture(app: AppHandle, kind: String) -> Result<(), String> {
 }
 
 fn main() {
+    #[cfg(feature = "native-smoke")]
+    let launched = std::time::Instant::now();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-bundled-media"))
     {
         if let Err(e) = media_toolbox::media::self_check()
@@ -697,9 +700,10 @@ fn main() {
                 .body(data)
                 .unwrap()
         })
-        .setup(|app| {
+        .setup(move |app| {
+            #[cfg(feature = "native-smoke")]
+            let setup = launched.elapsed();
             let config = app.path().app_config_dir()?.join("destination.json");
-            fs::create_dir_all(config.parent().unwrap())?;
             let directory = fs::read(&config)
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
@@ -710,9 +714,15 @@ fn main() {
                 if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
                     let svg = folder.path().join("afterglow.svg");
                     fs::write(&svg, include_bytes!("../../tests/fixtures/afterglow.svg"))?;
-                    files::decode(&svg.canonicalize()?)?.save(folder.path().join("sample.png"))?;
+                    files::write_png(
+                        &files::decode(&svg.canonicalize()?)?,
+                        &mut fs::File::create(folder.path().join("sample.png"))?,
+                    )?;
                 } else {
-                    image::RgbImage::new(12, 12).save(folder.path().join("sample.png"))?;
+                    files::write_png(
+                        &image::RgbImage::new(12, 12).into(),
+                        &mut fs::File::create(folder.path().join("sample.png"))?,
+                    )?;
                 }
                 folder
             };
@@ -758,6 +768,16 @@ fn main() {
                 #[cfg(feature = "native-smoke")]
                 fixture,
             });
+            #[cfg(feature = "native-smoke")]
+            if std::env::var_os("TOOLBOX_BENCH").is_some() {
+                println!(
+                    "PERF {}",
+                    serde_json::json!({
+                        "main_to_setup_ms": setup.as_secs_f64() * 1000.,
+                        "setup_ms": (launched.elapsed() - setup).as_secs_f64() * 1000.,
+                    })
+                );
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -813,7 +833,6 @@ fn main() {
             image_preview,
             media_view,
             choose_output,
-            output_directory,
             submit,
             cancel,
             configure,
@@ -823,15 +842,24 @@ fn main() {
             pdf_fixture,
             finish_smoke
         ])
-        .on_page_load(|window, payload| {
+        .on_page_load(move |window, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 if std::env::var_os("TOOLBOX_BENCH").is_some() {
+                    println!(
+                        "PERF {}",
+                        serde_json::json!({
+                            "main_to_load_ms": launched.elapsed().as_secs_f64() * 1000.,
+                        })
+                    );
                     window
                         .eval(include_str!("../../tests/performance.js"))
                         .unwrap();
                 } else {
                     if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
                         window.eval("window.captureTools = true").unwrap();
+                    }
+                    if std::env::var_os("TOOLBOX_RECOVERY").is_some() {
+                        window.eval("window.measureRecovery = true").unwrap();
                     }
                     window.eval(include_str!("../../tests/native.js")).unwrap();
                 }
@@ -861,7 +889,6 @@ fn main() {
         image_preview,
         media_view,
         choose_output,
-        output_directory,
         submit,
         cancel,
         configure

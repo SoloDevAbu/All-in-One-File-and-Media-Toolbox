@@ -25,6 +25,15 @@
     await frame()
     await frame()
     await report({ ready: true })
+    // Report only after the original interactive marker and two frames.
+    const navigation = performance.getEntriesByType("navigation")[0]
+    await report({
+      dom_interactive_ms: navigation?.domInteractive,
+      dom_content_ms: navigation?.domContentLoadedEventEnd,
+      render_start_ms:
+        performance.getEntriesByName("toolbox-render")[0]?.startTime,
+      page_sample_ms: now(),
+    })
     await sleep(70000)
     await report({ active: true })
     const start = now()
@@ -101,6 +110,23 @@
       interaction_p95_ms: percentile(latency, 0.95),
       interaction_max_ms: Math.max(...latency),
     })
+    // Release the test selection and session jobs, keeping normal history.
+    button("Clear finished").click()
+    await waitFor(() => !button("Clear finished"))
+    button("Dashboard").click()
+    await waitFor(() => button("Clear all"))
+    button("Clear all").click()
+    await waitFor(() => button("Browse files"))
+    const cycles = count >= 10000 ? 30 : 5
+    for (let i = 0; i < cycles; i++) {
+      button("Settings").click()
+      await waitFor(() => document.querySelector(".panel.settings"))
+      button("Dashboard").click()
+      await waitFor(() => button("Browse files"))
+      await frame()
+    }
+    await report({ recovery_cycles: cycles })
+    await sleep(3500)
     await invoke("finish_smoke", { passed: true })
   } catch (error) {
     await report({ failure: String(error) })

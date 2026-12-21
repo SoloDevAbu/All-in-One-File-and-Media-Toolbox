@@ -1,5 +1,12 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core"
-import { memo, useEffect, useRef, useState, type PointerEvent } from "react"
+import {
+  memo,
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react"
 import {
   Play,
   Pause,
@@ -369,11 +376,10 @@ export default function Monitor({
     if (!p) return
     p.volume = volume
     if (clip) {
-      void p
-        .play()
-        .catch(() =>
-          fail("Playback unavailable. Use the timeline to inspect frames."),
-        )
+      void p.play().catch(() => {
+        if (player.current === p)
+          fail("Playback unavailable. Use the timeline to inspect frames.")
+      })
     }
   }, [clip, local, fail])
   useEffect(() => {
@@ -420,6 +426,18 @@ export default function Monitor({
   })
   const picture = clip?.url.match(/\.(gif|png)(?:\?|$)/i)
   const source = clip?.url || local
+  // Stop the previous decoder on source replacement or workspace exit.
+  // Reattach the same source after a development StrictMode cleanup.
+  useLayoutEffect(() => {
+    const video = player.current
+    if (!video || !source || picture) return
+    if (!video.hasAttribute("src")) video.src = source
+    return () => {
+      video.pause()
+      video.removeAttribute("src")
+      video.load()
+    }
+  }, [source, !!picture])
   const position = (n: number) =>
     100 * Math.min(1, Math.max(0, (n - offset) / (windowSize || 1))) + "%"
   return (

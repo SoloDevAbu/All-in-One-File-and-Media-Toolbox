@@ -160,8 +160,6 @@ pub struct Edit {
     pub set: Fields,
     #[serde(skip_serializing)]
     pub remove: Vec<String>,
-    #[serde(skip)]
-    pub format: Option<&'static str>,
 }
 impl Edit {
     pub fn validate(&self) -> Result<()> {
@@ -239,7 +237,7 @@ impl Processor for Edit {
         if self.action == "json" {
             Some("metadata.json")
         } else {
-            self.format
+            None
         }
     }
     fn run(&self, p: &Path, ctx: &JobContext, stage: Option<&mut NamedTempFile>) -> Result<String> {

@@ -95,3 +95,10 @@ opt-level = 2
 
 [profile.release.package.toolbox-jpeg]
 opt-level = 3
+
+# The 4K conversion workload decodes PNG before the optimized JPEG kernel.
+[profile.release.package.fdeflate]
+opt-level = 3
+
+[profile.release.package.png]
+opt-level = 2

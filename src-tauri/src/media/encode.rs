@@ -33,7 +33,7 @@ fn title(text: &str) -> Result<tempfile::NamedTempFile> {
         }
     }
     let file = tempfile::Builder::new().suffix(".png").tempfile()?;
-    image.save(file.path())?;
+    crate::files::write_png(&image.into(), &mut file.as_file())?;
     Ok(file)
 }
 impl Media {
