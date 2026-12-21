@@ -7,7 +7,7 @@ use image::{
         tiff::TiffEncoder,
         webp::WebPEncoder,
     },
-    ExtendedColorType, ImageEncoder, ImageFormat, RgbaImage,
+    ExtendedColorType, ImageEncoder, RgbaImage,
 };
 use std::io::{Cursor, Write};
 
@@ -121,14 +121,18 @@ fn encode(img: &RgbaImage, edit: &Recipe, meta: &Source, q: u8) -> Result<Vec<u8
                 .with_threads(std::num::NonZeroUsize::new(1))
                 .encode_to_vec(input)?);
         }
-        Codec::Bmp | Codec::Ico => {
-            let codec = if edit.format == Codec::Bmp {
-                ImageFormat::Bmp
-            } else {
-                ImageFormat::Ico
-            };
-            image::write_buffer_with_format(&mut out, img, w, h, ExtendedColorType::Rgba8, codec)?;
-        }
+        Codec::Bmp => image::codecs::bmp::BmpEncoder::new(&mut out).write_image(
+            img,
+            w,
+            h,
+            ExtendedColorType::Rgba8,
+        )?,
+        Codec::Ico => image::codecs::ico::IcoEncoder::new(&mut out).write_image(
+            img,
+            w,
+            h,
+            ExtendedColorType::Rgba8,
+        )?,
     }
     Ok(out.0.into_inner())
 }

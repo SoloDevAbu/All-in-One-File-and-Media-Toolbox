@@ -335,6 +335,14 @@
       }
     }
     await invoke("measure", { sample: { documents } })
+    if (window.measureRecovery) {
+      await click("Clear finished")
+      await click("Dashboard")
+      await click("Clear all")
+      await wait(() => document.body.innerText.includes("Browse files"))
+      await invoke("measure", { sample: { recovering: true } })
+      await new Promise((resolve) => setTimeout(resolve, 3500))
+    }
     passed = true
   } catch (error) {
     await invoke("measure", {

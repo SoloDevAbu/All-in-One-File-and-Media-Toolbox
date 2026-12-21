@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useMemo,
+  useCallback,
   useSyncExternalStore,
   useEffect,
   useRef,
@@ -39,11 +40,11 @@ import {
   type Info,
 } from "./model"
 import { Preferences, DropZone } from "./Workspace"
-import FilesPanel from "./FilesPanel"
 import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
+const loadFiles = () => import("./FilesPanel")
 const loadMetadata = () => import("./filetools/Metadata")
 const Metadata = lazy(loadMetadata)
 const loadRename = () => import("./filetools/Rename")
@@ -62,6 +63,7 @@ const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
   void Promise.all([
+    loadFiles(),
     loadMetadata(),
     loadRename(),
     loadArchive(),
@@ -131,21 +133,48 @@ export default function App() {
   const isCategory = typeof page === "number"
   const searching = !!query.trim()
   const ThemeIcon = { Light: Sun, Dark: Moon, System: Monitor }[settings.theme]
-  const available = tools.filter((t) =>
-    searching ? matches(query, t) : !isCategory || t.category === page,
+  const available = useMemo(
+    () =>
+      searching
+        ? tools.filter((t) => matches(query, t))
+        : isCategory
+          ? tools.filter((t) => t.category === page)
+          : tools,
+    [query, page, searching, isCategory],
   )
-  const later = upcoming.filter((t) =>
-    searching ? matches(query, t) : !isCategory || t.category === page,
+  const later = useMemo(
+    () =>
+      searching
+        ? upcoming.filter((t) => matches(query, t))
+        : isCategory
+          ? upcoming.filter((t) => t.category === page)
+          : upcoming,
+    [query, page, searching, isCategory],
   )
-
-  function go(next: Page) {
+  const go = useCallback((next: Page) => {
     setError("")
     setPage(next)
     setQuery("")
     main.current?.scrollTo?.(0, 0)
+  }, [])
+  // React.lazy can still suspend the first render after a successful import.
+  // Install the resolved component as soon as the picker or discovery starts.
+  const [FilesPanel, setFilesPanel] =
+    useState<typeof import("./FilesPanel").default>()
+  const requestedList = useRef(false)
+  function prepareList() {
+    if (requestedList.current) return
+    requestedList.current = true
+    void loadFiles()
+      .then((module) => setFilesPanel(() => module.default))
+      .catch((reason) => {
+        requestedList.current = false
+        fail(reason)
+      })
   }
   function receive({ files: incoming, errors }: Selection) {
     if (incoming.length) {
+      prepareList()
       setFiles((old) => mergeFiles(old, incoming))
       setQuery("")
       setPage((p) => (tools.some((t) => t.id === p) ? p : "Dashboard"))
@@ -178,17 +207,25 @@ export default function App() {
           listen("jobs-ready", () => void drainJobs().catch(fail)),
         ]
       : []
-    if (desktop)
-      invoke<string | null>("output_directory").then(setDirectory).catch(fail)
     return () => {
       window.removeEventListener("keydown", shortcut)
       for (const listener of listeners) void listener.then((stop) => stop())
     }
   }, [])
   useEffect(() => {
-    if (desktop) invoke("configure", { limit: settings.limit }).catch(fail)
+    if (!desktop) return
+    let current = true
+    invoke<string | null>("configure", { limit: settings.limit })
+      .then((path) => {
+        if (current) setDirectory(path)
+      })
+      .catch(fail)
+    return () => {
+      current = false
+    }
   }, [settings.limit])
   async function discover() {
+    prepareList()
     const current = ++generation.current
     setDiscovering(true)
     setError("")
@@ -225,6 +262,7 @@ export default function App() {
     if (desktop) invoke("release_inputs", { path: path ?? null }).catch(fail)
   }
   function pick(isFolder: boolean, recursive = false) {
+    if (desktop) prepareList()
     if (desktop)
       invoke<boolean>("choose_inputs", { folder: isFolder, recursive })
         .then((found) => found && void discover())
@@ -300,6 +338,27 @@ export default function App() {
             },
       ),
     )
+
+  // Discovery and selection updates don't change the catalog. Don't retain
+  // a dashboard tree while a workspace is open.
+  const toolCards = useMemo(
+    () =>
+      searching || isHome || isCategory ? (
+        <div className="cards">
+          {available.map((t) => (
+            <button key={t.id} className="card" onClick={() => go(t.id)}>
+              <div className={"tile " + t.color}>
+                <t.icon />
+              </div>
+              <ArrowUpRight className="arrow" />
+              <h3>{t.title}</h3>
+              <p>{t.description}</p>
+            </button>
+          ))}
+        </div>
+      ) : null,
+    [available, go, searching, isHome, isCategory],
+  )
 
   const editing =
     !searching && tool && (tool.category !== 6 || tool.id === "rename")
@@ -447,13 +506,17 @@ export default function App() {
               !editing &&
               (isHome || tool || (isCategory && available.length > 0)) &&
               (files.length ? (
-                <FilesPanel
-                  files={files}
-                  selectedCount={selected.length}
-                  pick={pick}
-                  toggle={toggle}
-                  remove={remove}
-                />
+                FilesPanel ? (
+                  <FilesPanel
+                    files={files}
+                    selectedCount={selected.length}
+                    pick={pick}
+                    toggle={toggle}
+                    remove={remove}
+                  />
+                ) : (
+                  <small role="status">Opening file list…</small>
+                )
               ) : (
                 <DropZone pick={pick} compact={!!tool} />
               ))}
@@ -464,22 +527,7 @@ export default function App() {
                     <h2>
                       {files.length ? "Choose a tool" : "Available tools"}
                     </h2>
-                    <div className="cards">
-                      {available.map((t) => (
-                        <button
-                          key={t.id}
-                          className="card"
-                          onClick={() => go(t.id)}
-                        >
-                          <div className={"tile " + t.color}>
-                            <t.icon />
-                          </div>
-                          <ArrowUpRight className="arrow" />
-                          <h3>{t.title}</h3>
-                          <p>{t.description}</p>
-                        </button>
-                      ))}
-                    </div>
+                    {toolCards}
                   </>
                 )}
                 {later.length > 0 && (

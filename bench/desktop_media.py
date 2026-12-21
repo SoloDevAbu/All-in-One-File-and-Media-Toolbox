@@ -1,6 +1,8 @@
 """Sample the native release smoke session including WebView and FFmpeg children."""
 
+import collections
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -8,7 +10,7 @@ import time
 from pathlib import Path
 
 import psutil
-from native import sample, webkit
+from native import recovery_stats, sample, webkit
 
 
 def measure(binary):
@@ -16,9 +18,12 @@ def measure(binary):
     peak = workers = 0
     previous = None
     cpu = 0
+    recent = collections.deque(maxlen=100)
     with (
         tempfile.TemporaryFile() as log,
-        subprocess.Popen([binary], stdout=log, stderr=log) as app,
+        subprocess.Popen(
+            [binary], stdout=log, stderr=log, env=dict(os.environ, TOOLBOX_RECOVERY="1")
+        ) as app,
     ):
         root = psutil.Process(app.pid)
         started = time.monotonic()
@@ -28,7 +33,9 @@ def measure(binary):
                 app.kill()
                 raise TimeoutError("Native media benchmark exceeded two minutes")
             try:
-                rss, clocks = sample(root, excluded)
+                components = {}
+                rss, clocks = sample(root, excluded, components, names=True)
+                recent.append((now, rss, components))
                 peak = max(peak, rss)
                 workers = max(workers, len(clocks))
                 if previous:
@@ -56,7 +63,12 @@ def measure(binary):
         timings = {e["timeline"]: e for e in events if "timeline" in e}
         if set(timings) != {"video", "audio", "gif"}:
             raise RuntimeError("Missing native media timeline measurements")
+        if not any(e.get("recovering") for e in events) or not recent:
+            raise RuntimeError("Missing recovery interval")
+        recovery, components = recovery_stats(recent)
         return {
+            "recovery_mib": recovery,
+            "recovery_components_mib": components,
             "peak_mib": round(peak, 2),
             "peak_cpu_pct": round(cpu, 2),
             "max_processes": workers,

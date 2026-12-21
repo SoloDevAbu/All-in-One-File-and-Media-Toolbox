@@ -181,6 +181,8 @@ jobs:
           $bytes = [System.IO.File]::ReadAllBytes($binary)
           $offset = [BitConverter]::ToInt32($bytes, 60)
           if ([BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x8664) { throw "Expected x64" }
+          python bench/components.py "$destination" "$($installer.FullName)"
+          if ($LASTEXITCODE -ne 0) { throw "Installer inventory failed" }
           $previousPath = $env:PATH
           $env:PATH = "$env:SystemRoot\System32"
           try {
@@ -270,6 +272,7 @@ jobs:
           mkdir -p performance
           python bench/test_regression.py
           python -m pip install psutil==7.2.2
+          python bench/test_profiles.py
           release="src-tauri/target/$TARGET/release"
           suffix=""
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi

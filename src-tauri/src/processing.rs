@@ -1,7 +1,7 @@
 use crate::files::{decode, inspect_selected, validate};
 use crate::imaging::Recipe;
 use anyhow::{bail, ensure, Context, Result};
-use image::{DynamicImage, ImageFormat};
+use image::{codecs::webp::WebPEncoder, DynamicImage};
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::{
@@ -160,21 +160,20 @@ pub trait Processor: Sync {
     }
 }
 struct Information;
-struct Checksum(Algorithm);
-struct Convert(Format);
-
-pub fn registry(operation: Operation) -> Box<dyn Processor> {
+// The task owns the recipe for the entire run. Borrow even large grouped
+// operations so dispatch doesn't copy file lists, page maps or credentials.
+pub fn registry(operation: &Operation) -> &dyn Processor {
     match operation {
-        Operation::Metadata { edit } => edit,
-        Operation::Rename { edit } => edit,
-        Operation::Archive { edit } => edit,
-        Operation::Document { edit } => edit,
-        Operation::Pdf { edit } => edit,
-        Operation::Media { edit } => edit,
-        Operation::Image { edit } => edit,
-        Operation::Info => Box::new(Information),
-        Operation::Checksum { algorithm } => Box::new(Checksum(algorithm)),
-        Operation::Convert { format } => Box::new(Convert(format)),
+        Operation::Metadata { edit } => edit.as_ref(),
+        Operation::Rename { edit } => edit.as_ref(),
+        Operation::Archive { edit } => edit.as_ref(),
+        Operation::Document { edit } => edit.as_ref(),
+        Operation::Pdf { edit } => edit.as_ref(),
+        Operation::Media { edit } => edit.as_ref(),
+        Operation::Image { edit } => edit.as_ref(),
+        Operation::Info => &Information,
+        Operation::Checksum { algorithm } => algorithm,
+        Operation::Convert { format } => format,
     }
 }
 impl Processor for Information {
@@ -210,15 +209,15 @@ fn digest<D: Digest>(path: &Path, ctx: &JobContext) -> Result<String> {
         "File changed during hashing"
     );
     use std::fmt::Write as _;
-    let mut hex = String::new();
+    let mut hex = String::with_capacity(<D as Digest>::output_size() * 2);
     for byte in hash.finalize() {
         write!(hex, "{byte:02x}")?;
     }
     Ok(hex)
 }
-impl Processor for Checksum {
+impl Processor for Algorithm {
     fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut NamedTempFile>) -> Result<String> {
-        match self.0 {
+        match self {
             Algorithm::Md5 => digest::<md5::Md5>(path, ctx),
             Algorithm::Sha1 => digest::<sha1::Sha1>(path, ctx),
             Algorithm::Sha256 => digest::<sha2::Sha256>(path, ctx),
@@ -226,9 +225,9 @@ impl Processor for Checksum {
     }
 }
 
-impl Processor for Convert {
+impl Processor for Format {
     fn extension(&self) -> Option<&'static str> {
-        Some(match self.0 {
+        Some(match self {
             Format::Jpg => "jpg",
             Format::Png => "png",
             Format::Webp => "webp",
@@ -245,11 +244,10 @@ impl Processor for Convert {
         ctx.step(55)?;
         let mut out = BufWriter::with_capacity(128 * 1024, stage.context("Missing output")?);
         let summary = format!("{} × {} px", img.width(), img.height());
-        match self.0 {
-            Format::Png => img.write_to(&mut out, ImageFormat::Png)?,
-            Format::Webp => {
-                DynamicImage::ImageRgba8(img.into_rgba8()).write_to(&mut out, ImageFormat::WebP)?
-            }
+        match self {
+            Format::Png => crate::files::write_png(&img, &mut out)?,
+            Format::Webp => DynamicImage::ImageRgba8(img.into_rgba8())
+                .write_with_encoder(WebPEncoder::new_lossless(&mut out))?,
             Format::Jpg if !img.color().has_alpha() => {
                 toolbox_jpeg::rgb(&mut out, &img.into_rgb8(), 90)?;
             }
@@ -313,7 +311,7 @@ fn publish(task: &Task, dir: &Path, ext: &str, mut stage: NamedTempFile) -> Resu
 pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     ctx.step(1)?;
     if matches!(task.options.operation, Operation::Rename { .. }) {
-        let value = registry(task.options.operation.clone()).run(&task.source, ctx, None)?;
+        let value = registry(&task.options.operation).run(&task.source, ctx, None)?;
         return Ok(Output {
             value,
             ..Default::default()
@@ -343,11 +341,13 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
             return crate::media::split(task, edit, ctx);
         }
     }
-    let mut operation = task.options.operation.clone();
-    if let Operation::Metadata { edit } = &mut operation {
-        edit.format = crate::metadata::extension(&task.source);
-    }
-    let tool = registry(operation);
+    let tool = registry(&task.options.operation);
+    let extension = match &task.options.operation {
+        Operation::Metadata { edit } if edit.action != "json" => {
+            crate::metadata::extension(&task.source)
+        }
+        _ => tool.extension(),
+    };
     let dir = task
         .options
         .directory
@@ -372,7 +372,7 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
         }
     }
     let dir = output_dir.as_path();
-    let ext = tool.extension().or({
+    let ext = extension.or({
         if task.options.report {
             Some(match task.options.operation {
                 Operation::Info => "info.json",
@@ -389,7 +389,7 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     let value = tool.run(&task.source, ctx, stage.as_mut())?;
     ctx.step(96)?;
     let path = if let (Some(mut file), Some(ext)) = (stage, ext) {
-        if tool.extension().is_none() {
+        if extension.is_none() {
             writeln!(file, "{value}")?;
         }
         file.as_file().sync_all()?;

@@ -65,7 +65,9 @@ def run(binary, kind, n):
                 for mark, _ in marks
             ]
             result.update(
-                files_s=round(n * 1000 / ms), rests_mib=[round(r, 2) for r in rests]
+                files_s=round(n * 1000 / ms),
+                rests_mib=[round(r, 2) for r in rests],
+                cycles_ms=[round(v, 3) for v in times],
             )
             if (
                 all(b > a + 1 for a, b in itertools.pairwise(rests))
@@ -126,3 +128,16 @@ if __name__ == "__main__":
         > output["stream_1073741824"]["peak_mib"] + 16
     ):
         sys.exit("Checksum memory grew by more than 16 MiB")
+
+    # Preserve the original gate input and job order. Two additional short
+    # trials distinguish first-run variance from sustained conversion cost.
+    if not args.legacy:
+        image = output["image_3840"]
+        image["trials_ms"] = [image["ms"]] + [
+            run(args.binary, "image", 3840)["ms"] for _ in range(2)
+        ]
+        args.report.write_text(json.dumps(output, indent=2) + "\n")
+        print("::notice::Workload samples (ms)", json.dumps({
+            "queue_100": output["queue_100"]["cycles_ms"],
+            "image_3840": image["trials_ms"],
+        }))

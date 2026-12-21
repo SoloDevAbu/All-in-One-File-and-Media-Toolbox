@@ -569,7 +569,7 @@ pub fn self_check() -> Result<()> {
     // Exercise the installed AVIF bridge with exact pixels and partial alpha.
     let original = image::RgbaImage::from_pixel(16, 16, image::Rgba([32, 161, 220, 90]));
     let png = folder.join("input.png");
-    original.save(&png)?;
+    crate::files::write_png(&original.clone().into(), &mut std::fs::File::create(&png)?)?;
     let avif = folder.join("output.avif");
     let recipe = crate::imaging::Recipe {
         format: crate::imaging::Codec::Avif,
