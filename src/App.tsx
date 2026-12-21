@@ -45,7 +45,6 @@ import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
 const loadFiles = () => import("./FilesPanel")
-const FilesPanel = lazy(loadFiles)
 const loadMetadata = () => import("./filetools/Metadata")
 const Metadata = lazy(loadMetadata)
 const loadRename = () => import("./filetools/Rename")
@@ -158,8 +157,24 @@ export default function App() {
     setQuery("")
     main.current?.scrollTo?.(0, 0)
   }, [])
+  // React.lazy can still suspend the first render after a successful import.
+  // Install the resolved component as soon as the picker or discovery starts.
+  const [FilesPanel, setFilesPanel] =
+    useState<typeof import("./FilesPanel").default>()
+  const requestedList = useRef(false)
+  function prepareList() {
+    if (requestedList.current) return
+    requestedList.current = true
+    void loadFiles()
+      .then((module) => setFilesPanel(() => module.default))
+      .catch((reason) => {
+        requestedList.current = false
+        fail(reason)
+      })
+  }
   function receive({ files: incoming, errors }: Selection) {
     if (incoming.length) {
+      prepareList()
       setFiles((old) => mergeFiles(old, incoming))
       setQuery("")
       setPage((p) => (tools.some((t) => t.id === p) ? p : "Dashboard"))
@@ -210,7 +225,7 @@ export default function App() {
     }
   }, [settings.limit])
   async function discover() {
-    void loadFiles().catch(fail)
+    prepareList()
     const current = ++generation.current
     setDiscovering(true)
     setError("")
@@ -247,7 +262,7 @@ export default function App() {
     if (desktop) invoke("release_inputs", { path: path ?? null }).catch(fail)
   }
   function pick(isFolder: boolean, recursive = false) {
-    if (desktop) void loadFiles().catch(fail)
+    if (desktop) prepareList()
     if (desktop)
       invoke<boolean>("choose_inputs", { folder: isFolder, recursive })
         .then((found) => found && void discover())
@@ -491,9 +506,7 @@ export default function App() {
               !editing &&
               (isHome || tool || (isCategory && available.length > 0)) &&
               (files.length ? (
-                <Suspense
-                  fallback={<small role="status">Opening file list…</small>}
-                >
+                FilesPanel ? (
                   <FilesPanel
                     files={files}
                     selectedCount={selected.length}
@@ -501,7 +514,9 @@ export default function App() {
                     toggle={toggle}
                     remove={remove}
                   />
-                </Suspense>
+                ) : (
+                  <small role="status">Opening file list…</small>
+                )
               ) : (
                 <DropZone pick={pick} compact={!!tool} />
               ))}
