@@ -11,3 +11,4 @@ pub mod processing;
 pub mod queue;
 pub mod rename;
 pub mod vision;
+pub mod workflow;

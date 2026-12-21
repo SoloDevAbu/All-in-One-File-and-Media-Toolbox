@@ -168,17 +168,20 @@ fn propose(name: &str, i: usize, modified: SystemTime, rules: &[Compiled]) -> Re
     Ok(s)
 }
 #[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
-struct Identity {
+pub(crate) struct Identity {
     volume: u64,
     id: u64,
-    bytes: u64,
+    pub(crate) bytes: u64,
     modified: SystemTime,
 }
 fn identify(p: &Path) -> Result<Identity> {
+    identity(p, true)
+}
+pub(crate) fn identity(p: &Path, rename: bool) -> Result<Identity> {
     validate(p, false)?;
     let f = File::open(p)?;
     let m = f.metadata()?;
-    ensure!(!m.permissions().readonly(), "Read-only file");
+    ensure!(!rename || !m.permissions().readonly(), "Read-only file");
     #[cfg(unix)]
     let (volume, id, links) = {
         use std::os::unix::fs::MetadataExt;
@@ -201,7 +204,7 @@ fn identify(p: &Path) -> Result<Identity> {
             info.nNumberOfLinks,
         )
     };
-    ensure!(links == 1, "Multiple hard links are unsupported");
+    ensure!(!rename || links == 1, "Multiple hard links are unsupported");
     Ok(Identity {
         volume,
         id,

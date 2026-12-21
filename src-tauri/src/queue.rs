@@ -17,6 +17,8 @@ use std::{
 #[derive(Serialize, Clone, Debug)]
 pub struct Job {
     pub id: u64,
+    pub batch: u64,
+    pub duration: u64,
     pub source: PathBuf,
     pub options: Options,
     pub status: &'static str,
@@ -27,6 +29,12 @@ pub struct Job {
 impl Options {
     fn snapshot(&self) -> Options {
         let operation = match &self.operation {
+            Operation::Workflow { ticket } => Operation::Workflow {
+                ticket: crate::workflow::Ticket {
+                    run: None,
+                    ..ticket.clone()
+                },
+            },
             Operation::Vision { edit } => Operation::Vision {
                 edit: Box::new(crate::vision::Edit {
                     model: edit.model.clone(),
@@ -86,6 +94,7 @@ struct Pending {
 }
 #[derive(Default)]
 struct State {
+    paused: bool,
     renaming: Option<u64>,
     waiting: VecDeque<Pending>,
     running: HashMap<u64, (Arc<AtomicBool>, bool)>,
@@ -126,6 +135,9 @@ impl Queue {
         Ok(())
     }
     pub fn enqueue(self: &Arc<Self>, tasks: Vec<Task>) -> Result<()> {
+        self.enqueue_batch(tasks, None)
+    }
+    pub fn enqueue_batch(self: &Arc<Self>, tasks: Vec<Task>, batch: Option<u64>) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         ensure!(
             !tasks.is_empty()
@@ -144,7 +156,8 @@ impl Queue {
         if tasks.iter().any(|t| {
             matches!(
                 t.options.operation,
-                Operation::Vision { .. }
+                Operation::Workflow { .. }
+                    | Operation::Vision { .. }
                     | Operation::Metadata { .. }
                     | Operation::Archive { .. }
                     | Operation::Pdf { .. }
@@ -156,13 +169,24 @@ impl Queue {
         }) {
             state.refresh_budget();
         }
+        let batch = batch.unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_micros() as u64
+        });
         for task in tasks {
+            if let Operation::Workflow { ticket } = &task.options.operation {
+                ticket.accepted()
+            }
             state.next += 1;
             // Only unsuccessful terminal updates need the plan for retry. Keep credentials
             // inside Task even while a client is slow to drain updates.
             let options = task.options.snapshot();
             let job = Job {
                 id: state.next,
+                batch,
+                duration: 0,
                 source: task.source.clone(),
                 options,
                 status: "Queued",
@@ -177,6 +201,38 @@ impl Queue {
         self.dispatch();
         Ok(())
     }
+    pub fn pause(self: &Arc<Self>, paused: bool) {
+        self.state.lock().unwrap().paused = paused;
+        if !paused {
+            self.dispatch()
+        }
+    }
+    pub fn reorder(&self, id: u64, before: u64) -> Result<()> {
+        let mut state = self.state.lock().unwrap();
+        let q = &mut state.waiting;
+        let from = q
+            .iter()
+            .position(|p| p.job.id == id)
+            .ok_or_else(|| anyhow::anyhow!("Job is no longer pending"))?;
+        let to = q
+            .iter()
+            .position(|p| p.job.id == before)
+            .ok_or_else(|| anyhow::anyhow!("Target already started"))?;
+        let item = q.remove(from).unwrap();
+        q.insert(to, item);
+        Ok(())
+    }
+    pub fn cancel_all(&self) {
+        let mut state = self.state.lock().unwrap();
+        for (flag, _) in state.running.values() {
+            flag.store(true, Ordering::Release)
+        }
+        for mut item in state.waiting.drain(..) {
+            item.job.status = "Cancelled";
+            item.job.for_retry(&item.task);
+            (self.notify)(&item.job)
+        }
+    }
     pub fn cancel(&self, id: u64) {
         let mut state = self.state.lock().unwrap();
         if let Some(index) = state.waiting.iter().position(|p| p.job.id == id) {
@@ -190,6 +246,9 @@ impl Queue {
     }
     fn dispatch(self: &Arc<Self>) {
         let mut state = self.state.lock().unwrap();
+        if state.paused {
+            return;
+        }
         let desired = state.limit.min(state.running.len() + state.waiting.len());
         while state.workers < desired {
             state.workers += 1;
@@ -210,6 +269,7 @@ impl Queue {
                 };
                 next
             };
+            let started = Instant::now();
             let last = std::cell::Cell::new(None::<Instant>);
             job.status = "Running";
             // The synchronous callback borrows this worker's snapshot. Only
@@ -241,6 +301,7 @@ impl Queue {
             }))
             .unwrap_or_else(|_| Err(anyhow::anyhow!("Processing interrupted")));
             let mut job = running.into_inner();
+            job.duration = started.elapsed().as_millis() as u64;
             match result {
                 Ok(output) => {
                     job.output = Some(output);
@@ -294,12 +355,13 @@ impl State {
             return None;
         }
         self.renaming = None;
-        if self.running.len() >= self.limit {
+        if self.paused || self.running.len() >= self.limit {
             return None;
         }
         let image = matches!(
             self.waiting.front()?.task.options.operation,
-            Operation::Vision { .. }
+            Operation::Workflow { .. }
+                | Operation::Vision { .. }
                 | Operation::Metadata { .. }
                 | Operation::Archive { .. }
                 | Operation::Pdf { .. }
@@ -315,14 +377,16 @@ impl State {
             }
         }
         let front = self.waiting.front()?;
-        if matches!(
-            front.task.options.operation,
-            Operation::Vision { .. }
-                | Operation::Metadata { .. }
-                | Operation::Archive { .. }
-                | Operation::Pdf { .. }
-                | Operation::Document { .. }
-        ) {
+        if matches!(&front.task.options.operation, Operation::Workflow{ticket} if ticket.exclusive())
+            || matches!(
+                front.task.options.operation,
+                Operation::Vision { .. }
+                    | Operation::Metadata { .. }
+                    | Operation::Archive { .. }
+                    | Operation::Pdf { .. }
+                    | Operation::Document { .. }
+            )
+        {
             if !self.media.is_empty() {
                 return None;
             }
