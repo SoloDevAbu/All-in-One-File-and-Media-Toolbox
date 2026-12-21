@@ -1,4 +1,10 @@
-import { test, expect } from "@playwright/test"
+import { test, expect, type Page } from "@playwright/test"
+
+async function disconnectAfterLoad(page: Page) {
+  // A visible dashboard can precede completion of local dynamic imports.
+  await expect(page.locator("html")).toHaveAttribute("data-offline-ready", "true")
+  await page.context().setOffline(true)
+}
 
 test("bundled dashboard and file selection work offline", async ({
   page,
@@ -21,7 +27,7 @@ test("bundled dashboard and file selection work offline", async ({
     animations: "disabled",
     path: info.outputPath("dashboard.png"),
   })
-  await context.setOffline(true)
+  await disconnectAfterLoad(page)
   await page.getByTitle("Collapse sidebar").click()
   await page.getByTitle("Expand sidebar").click()
   await page.getByLabel("Filter categories").fill("audio")
@@ -96,7 +102,6 @@ test("ten thousand inputs mount only visible rows and overscan", async ({
 
 test("image tools share file selection and non-destructive controls offline", async ({
   page,
-  context,
 }, info) => {
   await page.setViewportSize({ width: 1440, height: 920 })
   await page.goto("/")
@@ -107,7 +112,7 @@ test("image tools share file selection and non-destructive controls offline", as
     .first()
     .setInputFiles("tests/fixtures/afterglow.svg")
   await page.getByLabel("Before and after").waitFor()
-  await context.setOffline(true)
+  await disconnectAfterLoad(page)
   await page.getByLabel("Compression preset").selectOption("Web Optimized")
   await page.getByLabel("Target file size").check()
   await page.getByLabel("Maximum size (KiB)").fill("128")
@@ -163,11 +168,15 @@ test("image tools share file selection and non-destructive controls offline", as
 
 test("media settings and timeline work offline without pretending to export", async ({
   page,
-  context,
 }) => {
+  // Exercise a slow local preview server while retaining the offline interactions.
+  await page.route("**/assets/Studio-*.js", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 440))
+    await route.continue()
+  })
   await page.goto("/")
   await page.getByText("Browse files").waitFor()
-  await context.setOffline(true)
+  await disconnectAfterLoad(page)
   await page.getByLabel("Search all tools").fill("video compressor")
   await page.getByText("Video Compressor", { exact: true }).first().click()
   await page.getByLabel("Container").selectOption("webm")
@@ -212,7 +221,6 @@ test("media settings and timeline work offline without pretending to export", as
 
 test("PDF workspaces and settings remain accessible offline", async ({
   page,
-  context,
 }) => {
   await page.goto("/")
   await page.getByTitle("PDF Tools").click()
@@ -220,7 +228,7 @@ test("PDF workspaces and settings remain accessible offline", async ({
   await page.getByText("Compress PDF", { exact: true }).click()
   const preset = page.getByLabel("Compression preset")
   await expect(preset).toHaveValue("Maximum Quality")
-  await context.setOffline(true)
+  await disconnectAfterLoad(page)
   await preset.selectOption("Balanced")
   await expect(page.getByLabel("Allow lossy JPEG compression")).toBeChecked()
   await page.getByTitle("Undo", { exact: true }).click()
@@ -245,12 +253,11 @@ test("PDF workspaces and settings remain accessible offline", async ({
 
 test("document workspaces are discoverable offline and gate native exports", async ({
   page,
-  context,
 }) => {
   await page.goto("/")
   await page.getByTitle("Document Tools").click()
   await expect(page.locator(".cards .card")).toHaveCount(4)
-  await context.setOffline(true)
+  await disconnectAfterLoad(page)
   for (const name of [
     "Document Converter",
     "Spreadsheet Converter",
@@ -267,12 +274,11 @@ test("document workspaces are discoverable offline and gate native exports", asy
 })
 test("archive, rename and metadata settings remain usable offline", async ({
   page,
-  context,
 }, info) => {
   await page.goto("/")
   await page.getByTitle("Archive Tools").click()
   await page.getByText("Archive Manager", { exact: true }).click()
-  await context.setOffline(true)
+  await disconnectAfterLoad(page)
   await page
     .locator("input[type=file]")
     .first()

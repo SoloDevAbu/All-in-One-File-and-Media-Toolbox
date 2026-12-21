@@ -61,15 +61,19 @@ const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
-  void loadMetadata()
-  void loadRename()
-  void loadArchive()
-  void loadPDF()
-  void loadDocuments()
-  void loadMedia()
-  void loadJobs()
-  void loadEditor()
-  void loadControls()
+  void Promise.all([
+    loadMetadata(),
+    loadRename(),
+    loadArchive(),
+    loadPDF(),
+    loadDocuments(),
+    loadMedia(),
+    loadJobs(),
+    loadEditor(),
+    loadControls(),
+  ]).then(() => {
+    document.documentElement.dataset.offlineReady = "true"
+  })
 }
 const Editor = lazy(loadEditor)
 const Jobs = lazy(loadJobs)
