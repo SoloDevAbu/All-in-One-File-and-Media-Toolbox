@@ -7,11 +7,11 @@ import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "vitest/config"
 
 const platform = process.env.TAURI_ENV_PLATFORM ?? process.platform
-const font =
-  platform === "macos" || platform === "darwin" ? "apple-font" : "inter"
+const apple = platform === "macos" || platform === "darwin"
+const font = apple ? "apple-font" : "inter"
 
-// Preserve the original output for the offline browser tests. Only the native
-// provider decodes scripts/styles, one requested chunk at a time.
+// Apple disk images compress raw text better. Keep the normal Tauri provider
+// on macOS so startup never needs to inflate the dashboard bundle.
 function desktopAssets(source: string, target: string) {
   const entries = readdirSync(source, { withFileTypes: true })
   mkdirSync(target, { recursive: true })
@@ -25,7 +25,7 @@ function desktopAssets(source: string, target: string) {
     }
     if (!entry.isFile()) throw new Error("Unexpected build entry " + src)
     const raw = readFileSync(src)
-    if (/\.(js|css)$/.test(entry.name)) {
+    if (!apple && /\.(js|css)$/.test(entry.name)) {
       if (raw.length > 8 * 1024 * 1024)
         throw new Error("Split large frontend asset " + src)
       const body = deflateSync(raw, { level: 9 })

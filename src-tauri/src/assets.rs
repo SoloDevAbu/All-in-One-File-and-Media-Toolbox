@@ -38,6 +38,10 @@ impl Assets<Wry> for Packed {
     }
 }
 pub fn install(context: &mut Context<Wry>) {
+    // Match the platform switch in vite.config.ts. The DMG handles compression.
+    if cfg!(target_os = "macos") {
+        return;
+    }
     let empty = EmbeddedAssets::new(Default::default(), &[], Default::default());
     let original = context.set_assets(Box::new(empty));
     context.set_assets(Box::new(Packed(original)));
