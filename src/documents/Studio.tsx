@@ -1,3 +1,4 @@
+import SaveSettings from "../batch/SaveSettings"
 import { useState, useEffect } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import {
@@ -469,6 +470,9 @@ function Workspace({
             </small>
           )}
           <Destination {...destination} />
+          <SaveSettings
+            operation={{ tool: "document", edit: { ...edit, format } }}
+          />
         </div>
         <div className="exportAction">
           <Button

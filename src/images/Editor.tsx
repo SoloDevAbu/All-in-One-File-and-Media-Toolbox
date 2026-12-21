@@ -1,3 +1,4 @@
+import SaveSettings from "../batch/SaveSettings"
 import { useEffect, useState, useReducer, useRef, useMemo } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { invoke } from "@tauri-apps/api/core"
@@ -480,6 +481,7 @@ export default function Editor({
           ) : (
             <>
               <Destination directory={directory} choose={choose} />
+              <SaveSettings operation={{ tool: "image", edit: edit }} />
               <label>
                 Filename pattern
                 <input

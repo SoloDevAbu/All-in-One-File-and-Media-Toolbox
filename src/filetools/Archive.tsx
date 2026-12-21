@@ -1,3 +1,4 @@
+import SaveSettings from "../batch/SaveSettings"
 import { useState, useEffect, useRef } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { Archive, Folder, File, ShieldCheck, PackageOpen } from "lucide-react"
@@ -260,7 +261,10 @@ export default function ArchiveStudio(
           {error && <p role="alert">{error}</p>}
           <hr />
           {action !== "test" ? (
-            <Destination {...p} />
+            <>
+              <Destination {...p} />
+              <SaveSettings operation={{ tool: "archive", edit: draft }} />
+            </>
           ) : (
             <small>
               Read all entries and check available checksums without writing

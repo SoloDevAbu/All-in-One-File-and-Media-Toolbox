@@ -1,3 +1,7 @@
+import { invoke } from "@tauri-apps/api/core"
+import type { Draft } from "./batch/Studio"
+import { runs, fromTool as configFor } from "./batch/store"
+import { paused, setPaused, totals, moved, failedJobs } from "./jobs"
 import { memo, useRef, useState, useSyncExternalStore } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { Check, Copy, RotateCcw, X } from "lucide-react"
@@ -15,7 +19,6 @@ import {
   subscribe,
   jobCount,
   jobVersion,
-  jobHistory,
   jobAt,
   jobLength,
   hasFailures,
@@ -94,7 +97,7 @@ const Result = memo(function Result({ job }: { job: Job }) {
       ) : (
         <code>{job.output?.value}</code>
       )}
-      {["image", "media", "pdf", "document", "archive"].includes(
+      {["image", "media", "pdf", "document", "archive", "workflow"].includes(
         job.options.operation.tool,
       ) && (
         <Difference
@@ -199,45 +202,132 @@ export default function Jobs({
   cancel,
   retry,
   clear,
-  history,
+  review,
+  fail,
 }: {
+  review: (d: Draft) => void
+  fail: (reason: unknown) => void
   cancel: (id: number) => void
   retry: (job: Job) => void
   clear: () => void
-  history: boolean
 }) {
   useSyncExternalStore(subscribe, jobVersion)
   const scroll = useRef<HTMLDivElement>(null)
-  const count = history ? jobHistory().length : jobLength()
+  const count = jobLength()
   const rows = useVirtualizer({
     count,
     getScrollElement: () => scroll.current,
     estimateSize: () => 130,
     overscan: 4,
   })
-  if (!count)
-    return (
-      <div className="empty">
-        {history ? "No processing history yet." : "Your queue is empty."}
-      </div>
+  const control = (request: unknown, done: () => void = () => {}) =>
+    invoke("automation", { request }).then(done).catch(fail)
+  const settings = (job: Job) =>
+    runs.get(job.batch ?? 0) ?? configFor(job.options)
+  const retryOne = (job: Job) => {
+    if (job.options.operation.tool !== "workflow") return retry(job)
+    const plan = settings(job)
+    if (!plan)
+      return fail("This workflow is no longer available in this session")
+    const grouped = plan.steps.some(
+      (s) =>
+        (s.kind === "archive" && s.format !== "gz") ||
+        (s.kind === "pdf" && ["merge", "images"].includes(s.mode)) ||
+        (s.kind === "media" && s.merge),
     )
+    review({
+      plan,
+      name: "Retry settings",
+      paths: grouped ? undefined : [job.source],
+    })
+  }
+  const done = totals.completed + totals.failed + totals.cancelled
+  const speed = totals.duration > 0 ? (done * 1000) / totals.duration : 0
+  if (!count && !paused)
+    return <div className="empty">Your queue is empty.</div>
   return (
     <>
-      {!history && (
-        <>
-          <Summary />
-          <Summary media />
-        </>
-      )}
+      <>
+        <section className="panel queueTools">
+          <div className="row">
+            <strong>
+              {paused ? "Paused after active jobs" : "Session progress"}
+            </strong>
+            <small className="push">
+              {done} / {count} finished · {totals.failed} failed ·{" "}
+              {totals.cancelled} cancelled
+            </small>
+          </div>
+          <progress
+            max={Math.max(1, count * 100)}
+            value={isDraining() ? undefined : totals.progress}
+            aria-label="Session progress"
+          />
+          <div className="row">
+            <small>
+              {(totals.duration / 1000).toFixed(1)}s processing ·{" "}
+              {speed.toFixed(1)} jobs/s per worker{" "}
+              {speed > 0 && jobCount() > 0 && !paused
+                ? " · ~" + Math.ceil(jobCount() / speed) + "s serial estimate"
+                : ""}
+            </small>
+            {totals.output > 0 && (
+              <Difference from={totals.input} to={totals.output} />
+            )}
+          </div>
+          <div className="row">
+            <button
+              className="link"
+              onClick={() =>
+                control({ kind: "pause", paused: !paused }, () =>
+                  setPaused(!paused),
+                )
+              }
+            >
+              {paused ? "Resume queue" : "Pause queue"}
+            </button>
+            {!!jobCount() && (
+              <button
+                className="link"
+                onClick={() => control({ kind: "cancelAll" })}
+              >
+                Cancel all
+              </button>
+            )}
+            {totals.failed > 0 && (
+              <button
+                className="link"
+                onClick={() => {
+                  const list = failedJobs()
+                  const job = list.find(
+                    (j) => j.options.operation.tool === "workflow",
+                  )
+                  if (!job) return retryOne(list[0])
+                  const recipe = settings(job)
+                  if (!recipe) return fail("Reselect inputs and settings")
+                  const group = list.filter((j) => j.batch === job.batch)
+                  if (group.length === 1) return retryOne(job)
+                  review({
+                    name: "Failed items only",
+                    plan: recipe,
+                    paths: group.map((j) => j.source),
+                  })
+                }}
+              >
+                Review failed batch
+              </button>
+            )}
+            <small className="push">Drag pending jobs · bottom first</small>
+          </div>
+        </section>
+        <Summary />
+        <Summary media />
+      </>
       <div className="row">
-        <small>
-          {history
-            ? "Last 50 finished jobs on this device"
-            : "Jobs in this session"}
-        </small>
-        {(history || count > jobCount()) && (
+        <small>Jobs in this session</small>
+        {count > jobCount() && (
           <button className="link push" onClick={clear}>
-            {history ? "Clear history" : "Clear finished"}
+            Clear finished
           </button>
         )}
       </div>
@@ -250,7 +340,7 @@ export default function Jobs({
       >
         <div style={{ height: rows.getTotalSize(), position: "relative" }}>
           {rows.getVirtualItems().map((row) => {
-            const job = history ? jobHistory()[row.index] : jobAt(row.index)
+            const job = jobAt(row.index)
             const op = job.options.operation
             return (
               <div
@@ -266,27 +356,65 @@ export default function Jobs({
                   paddingBottom: 16,
                 }}
               >
-                <article className="panel job" style={{ marginBottom: 0 }}>
+                <article
+                  draggable={job.status === "Queued"}
+                  onDragStart={(e) =>
+                    e.dataTransfer.setData(
+                      "application/x-queued",
+                      String(job.id),
+                    )
+                  }
+                  onDragOver={(e) => {
+                    if (job.status === "Queued") e.preventDefault()
+                  }}
+                  onDrop={(e) => {
+                    const id = Number(
+                      e.dataTransfer.getData("application/x-queued"),
+                    )
+                    if (!id || job.status !== "Queued") return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    control({ kind: "reorder", id, before: job.id }, () =>
+                      moved(id, job.id),
+                    )
+                  }}
+                  className="panel job"
+                  style={{ marginBottom: 0 }}
+                >
                   <div className="row">
                     <div className="grow">
                       <strong>{fileName(job.source)}</strong>
                       <small>
-                        {op.tool === "vision"
-                          ? ["fast", "best"].includes(op.edit.model)
-                            ? "Text Recognition"
-                            : "Background Remover"
-                          : op.tool === "document"
-                            ? "Document · " + op.edit.format.toUpperCase()
-                            : op.tool === "pdf"
-                              ? "PDF · " + op.edit.mode
-                              : op.tool === "media"
-                                ? "Media export · " +
-                                  op.edit.format.toUpperCase()
-                                : op.tool === "image"
-                                  ? "Image export · " +
+                        {op.tool === "workflow"
+                          ? "Workflow · " +
+                            (job.status === "Running"
+                              ? "step " +
+                                Math.min(
+                                  op.ticket.steps,
+                                  Math.floor(
+                                    (job.progress * op.ticket.steps) / 96,
+                                  ) + 1,
+                                ) +
+                                " of "
+                              : "") +
+                            op.ticket.steps +
+                            (job.status === "Running" ? "" : " steps")
+                          : op.tool === "vision"
+                            ? ["fast", "best"].includes(op.edit.model)
+                              ? "Text Recognition"
+                              : "Background Remover"
+                            : op.tool === "document"
+                              ? "Document · " + op.edit.format.toUpperCase()
+                              : op.tool === "pdf"
+                                ? "PDF · " + op.edit.mode
+                                : op.tool === "media"
+                                  ? "Media export · " +
                                     op.edit.format.toUpperCase()
-                                  : tools.find((t) => t.id === op.tool)
-                                      ?.title}{" "}
+                                  : op.tool === "image"
+                                    ? "Image export · " +
+                                      op.edit.format.toUpperCase()
+                                    : tools.find((t) => t.id === op.tool)
+                                        ?.title}{" "}
                         {op.tool === "checksum"
                           ? op.algorithm
                           : op.tool === "convert"
@@ -303,14 +431,47 @@ export default function Jobs({
                         <X />
                       </button>
                     )}
-                    {!history &&
-                      ["Failed", "Cancelled"].includes(job.status) && (
-                        <Retry job={job} retry={retry} />
-                      )}
+                    {["Failed", "Cancelled"].includes(job.status) && (
+                      <Retry job={job} retry={retryOne} />
+                    )}
                   </div>
+                  {job.status === "Queued" && (
+                    <button
+                      className="link"
+                      onClick={() => {
+                        for (let n = count - 1; n >= 0; n--) {
+                          const candidate = jobAt(n)
+                          if (candidate.status === "Queued") {
+                            if (candidate.id !== job.id)
+                              control(
+                                {
+                                  kind: "reorder",
+                                  id: job.id,
+                                  before: candidate.id,
+                                },
+                                () => moved(job.id, candidate.id),
+                              )
+                            break
+                          }
+                        }
+                      }}
+                    >
+                      Prioritize
+                    </button>
+                  )}
                   {active(job) && <progress value={job.progress} max={100} />}
                   {job.error && <p className="Failed">{job.error}</p>}
                   {job.output && <Result job={job} />}
+                  {!active(job) && settings(job) && (
+                    <button
+                      className="link"
+                      onClick={() =>
+                        review({ plan: settings(job)!, name: "My preset" })
+                      }
+                    >
+                      Use settings in workflow
+                    </button>
+                  )}
                 </article>
               </div>
             )

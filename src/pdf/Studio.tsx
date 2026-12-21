@@ -1,3 +1,4 @@
+import SaveSettings from "../batch/SaveSettings"
 import { useEffect, useMemo, useReducer, useState, useRef } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import {
@@ -454,6 +455,7 @@ export default function Studio({
             </small>
           )}
           <Destination {...destination} />
+          <SaveSettings operation={{ tool: "pdf", edit: recipe }} />
         </div>
         <div className="exportAction">
           <Button

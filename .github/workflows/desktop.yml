@@ -29,7 +29,9 @@ jobs:
             target: aarch64-apple-darwin
             bundle: dmg
             extension: dmg
-    runs-on: ${{ matrix.os }}
+    # Preserve macOS 26 on first attempts. A PR runner acquisition retry
+    # can use the other standard Apple Silicon image with the same checks.
+    runs-on: ${{ matrix.os == 'macos-26' && github.event_name == 'pull_request' && github.run_attempt > 1 && 'macos-15' || matrix.os }}
     timeout-minutes: 60
     defaults:
       run:
@@ -46,10 +48,13 @@ jobs:
       - run: pnpm exec playwright install chromium
       - name: Check native architecture and install Rust components
         run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then echo "::notice::Apple host $(sw_vers -productVersion) $(uname -m)"; fi
           rustup default stable
           rustup component add rustfmt clippy
           rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
       - name: Frontend
+        env:
+          FULL_HISTORY: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '0' }}
         run: |
           mkdir -p reports
           pnpm test --reporter=default --reporter=junit --outputFile.junit=reports/frontend.xml
@@ -61,7 +66,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: src-tauri/runtime
-          key: media-${{ matrix.target }}-${{ hashFiles('scripts/build-media.sh','scripts/build-avif.sh','scripts/avif.c','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
+          key: media-${{ matrix.target }}-${{ runner.os == 'macOS' && github.event_name == 'pull_request' && github.run_attempt > 1 && 'os15-' || '' }}${{ hashFiles('scripts/build-media.sh','scripts/build-avif.sh','scripts/avif.c','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
       - name: Reject partial media cache matches
         if: steps.runtime.outputs.cache-matched-key && steps.runtime.outputs.cache-hit != 'true'
         run: |
@@ -166,6 +171,7 @@ jobs:
         run: |
           python scripts/build-vision.py --test-packs
           VISION_PACKS="$PWD/src-tauri/target/vision/downloads" cargo test --manifest-path src-tauri/Cargo.toml --locked --test vision -- --ignored --nocapture
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --test workflow -- --ignored --nocapture 2>&1 | tee reports/workflows.log
       - name: Check the native webview and Rust bridge
         run: |
           pnpm tauri build --config scripts/ci-frontend.json --debug --no-bundle --features native-smoke -- --locked

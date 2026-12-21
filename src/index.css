@@ -823,3 +823,13 @@ dt {
 }
 
 .imageTotals progress{margin:10px 0;width:100%;accent-color:var(--accent)}
+
+.queueTools .row{gap:12px;flex-wrap:wrap}
+.queueTools progress{width:100%;margin-block:10px}
+.job[draggable=true]{cursor:grab}
+
+.toolPreset{margin:12px 0}
+.toolPreset small{display:block;margin:6px 0}
+.toolPreset input{padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+
+@media(max-height:855px){nav button:not(.filter button){height:37px}}

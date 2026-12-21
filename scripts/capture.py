@@ -8,7 +8,7 @@ from pathlib import Path
 
 screens = Path("test-results/native-images")
 screens.mkdir(parents=True, exist_ok=True)
-expected = {"ocr","cutout","archive", "rename", "metadata", "compress", "convert", "crop", "resize", "video", "audio", "gif", "pdf", "pdf-compress", "pdf-raster", "doc-sheet","doc-text","doc-slides","doc-extract"}
+expected = {"batch", "workflow", "presets", "history", "ocr","cutout","archive", "rename", "metadata", "compress", "convert", "crop", "resize", "video", "audio", "gif", "pdf", "pdf-compress", "pdf-raster", "doc-sheet","doc-text","doc-slides","doc-extract"}
 with subprocess.Popen(
     [sys.argv[1]],
     stdout=subprocess.PIPE,

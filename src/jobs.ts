@@ -11,20 +11,40 @@ export const subscribe = (notify: () => void) => {
 let version = 0
 let outstanding = 0
 let pending = false
-let history: Job[] | undefined
-export function jobHistory(): Job[] {
-  if (!history) {
-    history = []
-    try {
-      const saved = JSON.parse(localStorage.getItem("history.v1") ?? "[]")
-      if (Array.isArray(saved)) history = saved.slice(0, 50)
-    } catch {
-      // An unavailable store must not prevent queue processing.
-    }
-  }
+// Only a bounded recent-session view lives here. Durable history is paged.
+type Recent = Pick<Job, "id" | "source" | "status">
+let history: Recent[] = []
+export function jobHistory() {
   return history
 }
-
+export let paused = false
+export function setPaused(value: boolean) {
+  paused = value
+  notify()
+}
+export const totals = {
+  input: 0,
+  output: 0,
+  completed: 0,
+  failed: 0,
+  cancelled: 0,
+  progress: 0,
+  duration: 0,
+}
+export function failedJobs() {
+  return [...failed]
+    .map((id) => records.get(id)!)
+    .filter((j) => j.status === "Failed")
+}
+export function moved(id: number, target: number) {
+  const i = order.indexOf(id),
+    j = order.indexOf(target)
+  if (i >= 0 && j >= 0) {
+    order.splice(i, 1)
+    order.splice(j, 0, id)
+    notify()
+  }
+}
 const records = new Map<number, Job>()
 const failed = new Set<number>()
 export const hasFailures = () => failed.size > 0
@@ -58,6 +78,19 @@ export function remaining(job: Job) {
   )
 }
 function tally(job: Job, delta: number) {
+  totals.progress += delta * (active(job) ? job.progress : 100)
+  if (!active(job)) {
+    totals.duration += delta * (job.duration ?? 0)
+    if (job.status === "Completed") {
+      totals.completed += delta
+      if (job.output?.path) {
+        totals.input += delta * (job.output.input_bytes ?? 0)
+        totals.output += delta * (job.output.output_bytes ?? 0)
+      }
+    }
+    if (job.status === "Failed") totals.failed += delta
+    if (job.status === "Cancelled") totals.cancelled += delta
+  }
   const op = job.options.operation.tool
   if (op !== "media" && op !== "image") return
   const summary = op === "image" ? images : media
@@ -87,14 +120,6 @@ const notify = () => {
   for (const listener of listeners) listener()
 }
 
-function persist() {
-  try {
-    localStorage.setItem("history.v1", JSON.stringify(history))
-    storageError = false
-  } catch {
-    storageError = true
-  }
-}
 export const jobVersion = () => version
 export const jobCount = () => outstanding
 export const jobError = () => storageError
@@ -105,7 +130,6 @@ export const isDraining = () => pending
 export function clearJobs(past: boolean) {
   if (past) {
     history = []
-    persist()
   } else {
     for (const id of finished) discard(id)
     finished.clear()
@@ -118,7 +142,7 @@ export function clearJobs(past: boolean) {
 // One immutable snapshot per job, with a single notification per IPC page.
 export function applyJobs(jobs: Job[], more: boolean) {
   pending = more
-  const completed: Job[] = []
+  const completed: Recent[] = []
   let stamp = 0
   for (const job of jobs) {
     const old = records.get(job.id)
@@ -132,32 +156,11 @@ export function applyJobs(jobs: Job[], more: boolean) {
       finished.add(job.id)
       if (job.status !== "Completed") failed.add(job.id)
       if (!stamp) stamp = Math.max(Date.now(), (jobHistory()[0]?.id ?? 0) + 1)
-      // PDF recipes can contain thousands of pages and private metadata.
-      const op = job.options.operation
-      const options =
-        op.tool === "archive"
-          ? {
-              ...job.options,
-              operation: {
-                ...op,
-                edit: { ...op.edit, password: undefined, selected: [] },
-              },
-            }
-          : op.tool === "pdf"
-            ? {
-                ...job.options,
-                operation: {
-                  ...op,
-                  edit: { mode: op.edit.mode } as typeof op.edit,
-                },
-              }
-            : job.options
-      completed.push({ ...job, options, id: stamp++ })
+      completed.push({ source: job.source, status: job.status, id: stamp++ })
     }
   }
   if (completed.length) {
     history = [...completed.reverse(), ...jobHistory()].slice(0, 50)
-    persist()
   }
   if (finished.size > 16384) {
     for (const id of finished) {
@@ -183,6 +186,18 @@ export async function drainJobs() {
       requested = false
       const page = await invoke<{ jobs: Job[]; more: boolean }>("read_jobs")
       applyJobs(page.jobs, page.more)
+      if (page.jobs.some((j) => !active(j))) {
+        try {
+          await (await import("./batch/store")).record(page.jobs)
+          if (storageError) {
+            storageError = false
+            notify()
+          }
+        } catch {
+          storageError = true
+          notify()
+        }
+      }
       if (page.more || requested)
         await new Promise((resolve) => setTimeout(resolve, 24))
     } while (pending || requested)

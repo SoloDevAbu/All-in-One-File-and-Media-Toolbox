@@ -1,3 +1,4 @@
+import SaveSettings from "../batch/SaveSettings"
 import { useRef, useEffect, useMemo, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import {
@@ -799,6 +800,7 @@ export default function Studio({
           ) : (
             <>
               <Destination directory={directory} choose={choose} />
+              <SaveSettings operation={{ tool: "media", edit: e }} />
               <label>
                 Filename pattern
                 <input

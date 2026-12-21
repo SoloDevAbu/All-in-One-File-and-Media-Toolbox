@@ -44,6 +44,8 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
+const loadBatch = () => import("./batch/Studio")
+const Batch = lazy(loadBatch)
 const loadFiles = () => import("./FilesPanel")
 const loadVision = () => import("./vision/Studio")
 const Vision = lazy(loadVision)
@@ -66,6 +68,7 @@ const loadControls = () => import("./Controls")
 if (!desktop) {
   void Promise.all([
     loadFiles(),
+    loadBatch(),
     loadMetadata(),
     loadVision(),
     loadRename(),
@@ -110,6 +113,7 @@ export default function App() {
       })
     }
   }, [])
+  const [recipe, setRecipe] = useState<import("./batch/Studio").Draft>()
   const [page, setPage] = useState<Page>("Dashboard")
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("")
@@ -192,6 +196,14 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
         search.current?.focus()
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        ["b", "q"].includes(e.key.toLowerCase())
+      ) {
+        e.preventDefault()
+        go(e.key.toLowerCase() === "q" ? "Processing Queue" : "batch")
       }
       if (e.key === "Escape") setQuery("")
     }
@@ -285,7 +297,18 @@ export default function App() {
     retryId: number | null = null,
   ) {
     try {
-      await invoke("submit", { paths, options, retryId })
+      let batch: number | undefined
+      if (!["checksum", "info"].includes(options.operation.tool)) {
+        const { fromTool, remember } = await import("./batch/store")
+        const plan = fromTool(options)
+        if (plan) {
+          batch =
+            Date.now() * 1000 +
+            (crypto.getRandomValues(new Uint16Array(1))[0] % 1000)
+          remember(batch, plan)
+        }
+      }
+      await invoke("submit", { paths, options, retryId, batch })
       go("Processing Queue")
     } catch (e) {
       fail(e)
@@ -373,7 +396,7 @@ export default function App() {
       }
       onDragOver={(e) => {
         e.preventDefault()
-        setDrag(true)
+        if (e.dataTransfer.types.includes("Files")) setDrag(true)
       }}
       onDragLeave={(e) => {
         if (!e.relatedTarget) setDrag(false)
@@ -555,6 +578,33 @@ export default function App() {
                   </p>
                 )}
               </>
+            ) : tool?.category === 10 || historyPage ? (
+              <Suspense fallback={null}>
+                <Batch
+                  page={
+                    historyPage
+                      ? "history"
+                      : (tool?.id as "batch" | "workflow" | "presets")
+                  }
+                  draft={recipe}
+                  edit={setRecipe}
+                  files={files}
+                  pick={pick}
+                  toggle={toggle}
+                  bulk={(paths, value) =>
+                    setFiles((prev) =>
+                      prev.map((f) =>
+                        paths.has(f.path) ? { ...f, selected: value } : f,
+                      ),
+                    )
+                  }
+                  remove={remove}
+                  busy={discovering}
+                  {...destination}
+                  go={go}
+                  fail={fail}
+                />
+              </Suspense>
             ) : tool?.category === 8 ? (
               <Suspense fallback={null}>
                 <Vision
@@ -758,11 +808,16 @@ export default function App() {
             ) : (
               <Suspense fallback={null}>
                 <Jobs
-                  history={historyPage}
-                  clear={() => clearJobs(historyPage)}
+                  fail={fail}
+                  review={(draft) => {
+                    setRecipe(draft)
+                    go("workflow")
+                  }}
+                  clear={() => clearJobs(false)}
                   cancel={(id) => invoke("cancel", { id }).catch(fail)}
                   retry={(job) => {
                     const op = job.options.operation
+                    if (op.tool === "workflow") return
                     if (op.tool === "archive")
                       return go(
                         op.edit.action === "create" ? "archive" : "extract",

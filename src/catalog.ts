@@ -30,6 +30,9 @@ import {
   FileType,
   AudioLines,
   WandSparkles,
+  Workflow,
+  Layers3,
+  Bookmark,
 } from "lucide-react"
 
 export const categories = [
@@ -43,6 +46,7 @@ export const categories = [
   { name: "Metadata Tools", icon: Tags },
   { name: "OCR & AI Tools", icon: ScanText },
   { name: "GIF Tools", icon: Clapperboard },
+  { name: "Automation", icon: Workflow },
 ]
 
 export const tools = [
@@ -561,6 +565,30 @@ export const tools = [
     description: "Browse, verify and extract individual files or folders.",
     category: 5,
     icon: FileArchive,
+    color: "green",
+  },
+  {
+    id: "batch",
+    title: "Batch Processing",
+    description: "Filter folders, name outputs and process large selections.",
+    category: 10,
+    icon: Layers3,
+    color: "blue",
+  },
+  {
+    id: "workflow",
+    title: "Workflow Builder",
+    description: "Order compatible steps and preview the results.",
+    category: 10,
+    icon: Workflow,
+    color: "purple",
+  },
+  {
+    id: "presets",
+    title: "Preset Library",
+    description: "Apply, import and organize reusable recipes.",
+    category: 10,
+    icon: Bookmark,
     color: "green",
   },
 ] as const
