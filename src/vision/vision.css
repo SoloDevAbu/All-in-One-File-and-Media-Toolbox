@@ -1,0 +1,157 @@
+.ft .vision-canvas {
+  padding: 14px;
+  gap: 12px;
+}
+.vbar {
+  flex-wrap: wrap;
+}
+.vbar strong {
+  max-width: 54%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.vbar button,
+.vpages button {
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.vbar button[aria-pressed="true"],
+.vbar button:hover,
+.vpages button[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--accent);
+}
+.vstage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: clamp(280px, 43vh, 550px);
+  border-radius: 11px;
+  overflow: hidden;
+  background: var(--soft);
+}
+.vframe {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  user-select: none;
+  touch-action: none;
+  cursor: crosshair;
+  box-shadow: 0 3px 12px #12144115;
+}
+.vframe.pan {
+  cursor: grab;
+}
+.vframe img {
+  display: block;
+  max-width: 100%;
+  max-height: clamp(280px, 43vh, 550px);
+  object-fit: contain;
+  pointer-events: none;
+}
+.vresult,
+.vink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.vresult {
+  background: repeating-conic-gradient(#ddddec 0% 25%, #fafaff 0% 50%) 0/22px
+    22px;
+}
+.vresult img {
+  width: 100%;
+  height: 100%;
+}
+.vdivider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: white;
+  box-shadow: 0 0 5px #1117;
+}
+.vrect {
+  position: absolute;
+  background: #6742df21;
+  border: 2px solid #7856ef;
+  box-shadow: 0 0 0 100vmax #19182c52;
+}
+.vink {
+  opacity: 0.55;
+}
+.vpages,
+.vconfidence {
+  display: flex;
+  gap: 6px;
+  overflow: auto;
+  align-items: center;
+}
+.vpages button {
+  border: 1px solid var(--line);
+  padding: 4px;
+  flex: none;
+}
+.vpages img {
+  width: 42px;
+  height: 52px;
+  object-fit: contain;
+}
+.vpages label {
+  margin-left: auto;
+  min-width: 85px !important;
+}
+.vconfidence span {
+  border-radius: 8px;
+  background: var(--wash);
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 4px 8px;
+}
+.vtext textarea {
+  line-height: 22px;
+  resize: vertical;
+  min-height: 110px;
+}
+.vmodels {
+  background: var(--hero);
+  padding: 13px;
+  border-radius: 12px;
+  display: grid;
+  gap: 8px;
+  color: var(--ink);
+}
+.vmodels svg {
+  color: var(--accent);
+}
+.vmodels details {
+  font-size: 12px;
+}
+.vmodels summary {
+  cursor: pointer;
+}
+.vmodels details div {
+  padding: 10px 0;
+}
+.ft input[type="range"] {
+  accent-color: var(--accent);
+  padding: 0;
+}
+.ft input[type="color"] {
+  height: 42px;
+  padding: 4px;
+}
+
+.vision-canvas .row:has(input[type="range"]),
+.vtext .row:has(input[type="search"]) {
+  flex-wrap: nowrap;
+}
+.vmodels summary::marker {
+  color: var(--accent);
+}

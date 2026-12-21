@@ -95,3 +95,17 @@ Independent validation uses python-docx, python-pptx, openpyxl and msoffcrypto-t
 | roxmltree 0.21.3 | Bounded XMP and Office properties | MIT or Apache-2.0 |
 
 These licenses permit commercial use with their respective notice and attribution conditions. Keep the bundled `file-NOTICES.txt` and `document-NOTICES.txt` generated during runtime preparation. They include locked additions and their attribution texts with identical licenses referenced by index. ZIP, TAR and 7z run in the document worker. ZIP and GZIP share its existing zlib-rs backend. Review the inventory when changing the lock, native bindings, codecs or distribution region, including encryption export rules. No additional sidecar is shipped. Using Rust archive readers with limited features avoids a second native distribution of libarchive. The bounded EXIF reader and existing PDF, document and media adapters avoid an ExifTool interpreter and associated startup and packaging costs. The trade-off is the [explicit format and field subset](docs/file-tools.md).
+
+## Phase 6 offline vision
+
+The [build recipe](scripts/build-vision.py) verifies SHA-256 before extraction and creates VISION-NOTICES.txt alongside the required engines. Include that file in every distribution. The application does not bundle Python, PyTorch or a model downloader.
+
+| Component | Origin and terms | Distribution considerations |
+| --- | --- | --- |
+| Tesseract 5.5.2 | [Apache-2.0](https://github.com/tesseract-ocr/tesseract/blob/5.5.2/LICENSE) | Static worker, LSTM recognition. No training tools, curl, libarchive or display. |
+| Leptonica 1.86.0 | [BSD-style license](https://github.com/DanBloomberg/leptonica/blob/1.86.0/leptonica-license.txt) | Preserve copyright, terms and disclaimer. External image codecs disabled. |
+| English data | [fast](https://github.com/tesseract-ocr/tessdata_fast/blob/main/LICENSE) and optional [best](https://github.com/tesseract-ocr/tessdata_best/blob/main/LICENSE), each Apache-2.0 | Independent language data licenses. English LSTM files distributed unchanged. |
+| Microsoft ONNX Runtime | [1.23.2 CPU binaries](https://github.com/microsoft/onnxruntime/releases/tag/v1.23.2), MIT plus ThirdPartyNotices.txt | Ship one architecture's shared library and both notices. Single-thread CPU execution. No accelerator providers required. |
+| Foreground weights | [U²-Net](https://github.com/xuebinqin/U-2-Net) by Qin et al., Apache-2.0 project. [rembg](https://github.com/danielgatis/rembg) MIT, [ONNX conversions](https://github.com/danielgatis/rembg/releases/tag/v0.0.0) | Keep both notices. Standard u2netp and optional u2net are pinned separately. |
+
+The library and English dataset licenses permit commercial redistribution with attribution and the applicable notices. The two converted weights are release assets. Upstream project terms and attribution are available, but the release does not supply a separate grant or training-data provenance statement for each binary. Confirm the weight redistribution chain before commercial release. A permissive inference-runtime license alone grants no rights to a model. Do not substitute unreviewed packs. The synthetic test card, vase, noise and silhouette are generated from project sources. Font rasterization in tests uses local fonts, with no bundled test font.

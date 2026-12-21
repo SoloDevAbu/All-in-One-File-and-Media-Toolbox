@@ -118,6 +118,14 @@ jobs:
         with:
           path: src-tauri/runtime
           key: ${{ steps.runtime.outputs.cache-primary-key }}
+      - name: Prepare pinned offline OCR and foreground worker
+        run: |
+          set -o pipefail
+          python -m pip install cmake==3.31.10 ninja==1.13.0
+          python scripts/build-vision.py 2>&1 | tee reports/vision.log || {
+            grep -iE 'error|failed' reports/vision.log | tail -12 | cut -c1-360 | sed 's/^/::error::/'
+            exit 1
+          }
       - name: Test workflow helpers
         run: python scripts/test-workflow.py
       - name: Prepare platform PDF runtime and license notices
@@ -153,6 +161,11 @@ jobs:
             tail -32 ../reports/rust.log | tr '\n' ' ' | cut -c1-4000 | sed 's/^/::error::/'
             exit 1
           }
+      - name: Test optional packs and full resolution masking
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          python scripts/build-vision.py --test-packs
+          VISION_PACKS="$PWD/src-tauri/target/vision/downloads" cargo test --manifest-path src-tauri/Cargo.toml --locked --test vision -- --ignored --nocapture
       - name: Check the native webview and Rust bridge
         run: |
           pnpm tauri build --config scripts/ci-frontend.json --debug --no-bundle --features native-smoke -- --locked
@@ -271,7 +284,8 @@ jobs:
           set -eo pipefail
           mkdir -p performance
           python bench/test_regression.py
-          python -m pip install psutil==7.2.2
+          python -m pip install psutil==7.2.2 pillow==12.2.0
+          python bench/vision.py performance/vision.json
           python bench/test_profiles.py
           release="src-tauri/target/$TARGET/release"
           suffix=""

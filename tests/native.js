@@ -1,7 +1,7 @@
 ;(async () => {
   const invoke = window.__TAURI_INTERNALS__.invoke
-  const wait = async (find) => {
-    for (let i = 0; i < 100; i++) {
+  const wait = async (find, attempts = 100) => {
+    for (let i = 0; i < attempts; i++) {
       const result = find()
       if (result) return result
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -215,6 +215,42 @@
     await click("Dashboard")
     await click("Clear all")
     await wait(() => document.body.innerText.includes("Browse files"))
+    for (const [vision, title, action] of [
+      ["ocr", "Text Recognition", "Recognize text"],
+      ["cutout", "Background Remover", "Remove background"],
+    ]) {
+      await click(title)
+      await invoke("pdf_fixture", { vision })
+      await wait(
+        () => document.querySelector(".vframe img")?.naturalWidth > 0,
+        300,
+      )
+      const start = performance.now()
+      await click(action)
+      await wait(
+        () =>
+          vision === "ocr"
+            ? document
+                .querySelector(".vtext textarea")
+                ?.value.toLowerCase()
+                .includes("color")
+            : document.querySelector(".vresult img")?.naturalWidth > 0,
+        300,
+      )
+      await invoke("measure", {
+        sample: { vision, ms: performance.now() - start },
+      })
+      if (window.captureTools) {
+        if (vision === "ocr")
+          document.querySelector(".vtext").scrollIntoView({ block: "end" })
+        await new Promise((resolve) => setTimeout(resolve, 550))
+        await invoke("measure", { sample: { capture: vision } })
+        await new Promise((resolve) => setTimeout(resolve, 950))
+      }
+      await click("Dashboard")
+      await click("Clear all")
+      await wait(() => document.body.innerText.includes("Browse files"))
+    }
     await click("Organize PDF")
     const openTime = performance.now()
     await invoke("pdf_fixture")

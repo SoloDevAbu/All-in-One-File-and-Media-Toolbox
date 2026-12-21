@@ -2,7 +2,10 @@ import { test, expect, type Page } from "@playwright/test"
 
 async function disconnectAfterLoad(page: Page) {
   // A visible dashboard can precede completion of local dynamic imports.
-  await expect(page.locator("html")).toHaveAttribute("data-offline-ready", "true")
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-offline-ready",
+    "true",
+  )
   await page.context().setOffline(true)
 }
 
@@ -44,7 +47,8 @@ test("bundled dashboard and file selection work offline", async ({
   await page.getByTitle("Archive Tools").click()
   await expect(page.getByText("Archive Extractor")).toBeVisible()
   await page.getByTitle("OCR & AI Tools").click()
-  await expect(page.getByText("Coming soon")).toBeVisible()
+  await expect(page.getByText("Text Recognition")).toBeVisible()
+  await expect(page.getByText("Background Remover")).toBeVisible()
   await page.getByLabel("Search all tools").fill("webp")
   await page.getByText("Image Converter").click()
   await page.getByLabel("Output format").selectOption("webp")
@@ -215,7 +219,9 @@ test("media settings and timeline work offline without pretending to export", as
   const player = await page.locator("video").elementHandle()
   await page.getByTitle("GIF Tools").click()
   await expect(page.locator("video")).toHaveCount(0)
-  expect(await player.evaluate((video) => video.hasAttribute("src"))).toBe(false)
+  expect(await player.evaluate((video) => video.hasAttribute("src"))).toBe(
+    false,
+  )
   await player.dispose()
   await page.getByText("GIF Compressor", { exact: true }).first().click()
   await expect(page.getByLabel("Palette colors")).toHaveValue("96")
@@ -332,4 +338,29 @@ test("archive, rename and metadata settings remain usable offline", async ({
         await page.screenshot({ path: info.outputPath("metadata.png") })
     }
   }
+})
+
+test("offline recognition and foreground tools expose real desktop boundaries", async ({
+  page,
+}) => {
+  await page.goto("/")
+  await disconnectAfterLoad(page)
+  await page.getByLabel("Search all tools").fill("recognition")
+  await page.getByText("Text Recognition", { exact: true }).click()
+  await page.getByLabel("Enhance contrast").check()
+  await page.getByLabel("PDF pages").fill("2-4")
+  await page.getByLabel("Export format").selectOption("pdf")
+  await expect(page.getByText(/Adds invisible text/)).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Recognize text" }),
+  ).toBeDisabled()
+  await page.getByLabel("Search all tools").fill("background remover")
+  await page.getByText("Background Remover", { exact: true }).click()
+  await page.getByLabel("Background", { exact: true }).selectOption("solid")
+  await expect(page.getByLabel("Background color")).toBeVisible()
+  await page.getByLabel("Background", { exact: true }).selectOption("blur")
+  await expect(page.getByRole("slider", { name: /Blur radius/ })).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Remove background" }),
+  ).toBeDisabled()
 })

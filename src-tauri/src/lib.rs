@@ -10,3 +10,4 @@ pub mod portable;
 pub mod processing;
 pub mod queue;
 pub mod rename;
+pub mod vision;

@@ -126,7 +126,12 @@ const Result = memo(function Result({ job }: { job: Job }) {
 function Retry({ job, retry }: { job: Job; retry: (job: Job) => void }) {
   const op = job.options.operation
   const [show, set] = useState(false)
-  if (op.tool === "archive" || op.tool === "rename" || op.tool === "metadata")
+  if (
+    op.tool === "vision" ||
+    op.tool === "archive" ||
+    op.tool === "rename" ||
+    op.tool === "metadata"
+  )
     return (
       <button className="link" onClick={() => retry(job)}>
         Review and retry
@@ -266,17 +271,22 @@ export default function Jobs({
                     <div className="grow">
                       <strong>{fileName(job.source)}</strong>
                       <small>
-                        {op.tool === "document"
-                          ? "Document · " + op.edit.format.toUpperCase()
-                          : op.tool === "pdf"
-                            ? "PDF · " + op.edit.mode
-                            : op.tool === "media"
-                              ? "Media export · " + op.edit.format.toUpperCase()
-                              : op.tool === "image"
-                                ? "Image export · " +
+                        {op.tool === "vision"
+                          ? ["fast", "best"].includes(op.edit.model)
+                            ? "Text Recognition"
+                            : "Background Remover"
+                          : op.tool === "document"
+                            ? "Document · " + op.edit.format.toUpperCase()
+                            : op.tool === "pdf"
+                              ? "PDF · " + op.edit.mode
+                              : op.tool === "media"
+                                ? "Media export · " +
                                   op.edit.format.toUpperCase()
-                                : tools.find((t) => t.id === op.tool)
-                                    ?.title}{" "}
+                                : op.tool === "image"
+                                  ? "Image export · " +
+                                    op.edit.format.toUpperCase()
+                                  : tools.find((t) => t.id === op.tool)
+                                      ?.title}{" "}
                         {op.tool === "checksum"
                           ? op.algorithm
                           : op.tool === "convert"

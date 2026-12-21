@@ -45,6 +45,8 @@ import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
 const loadFiles = () => import("./FilesPanel")
+const loadVision = () => import("./vision/Studio")
+const Vision = lazy(loadVision)
 const loadMetadata = () => import("./filetools/Metadata")
 const Metadata = lazy(loadMetadata)
 const loadRename = () => import("./filetools/Rename")
@@ -65,6 +67,7 @@ if (!desktop) {
   void Promise.all([
     loadFiles(),
     loadMetadata(),
+    loadVision(),
     loadRename(),
     loadArchive(),
     loadPDF(),
@@ -552,6 +555,28 @@ export default function App() {
                   </p>
                 )}
               </>
+            ) : tool?.category === 8 ? (
+              <Suspense fallback={null}>
+                <Vision
+                  key={tool.id}
+                  ocr={tool.id === "ocr"}
+                  files={files}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  busy={discovering}
+                  {...destination}
+                  submit={(paths, edit) =>
+                    void submit(paths, {
+                      operation: { tool: "vision", edit },
+                      directory,
+                      report: false,
+                      overwrite: false,
+                      suffix: settings.suffix,
+                    })
+                  }
+                />
+              </Suspense>
             ) : tool?.category === 7 ? (
               <Suspense fallback={null}>
                 <Metadata
@@ -645,6 +670,7 @@ export default function App() {
             ) : tool?.category === 3 ? (
               <Suspense fallback={null}>
                 <PDFStudio
+                  openOCR={() => go("ocr")}
                   key={tool.id}
                   id={tool.id}
                   files={files}
@@ -667,6 +693,7 @@ export default function App() {
             ) : tool?.category === 4 ? (
               <Suspense fallback={null}>
                 <DocumentStudio
+                  openOCR={() => go("ocr")}
                   key={tool.id}
                   id={tool.id}
                   files={files}
@@ -743,6 +770,12 @@ export default function App() {
                     if (op.tool === "metadata")
                       return go(
                         op.edit.action === "clear" ? "metaclean" : "metadata",
+                      )
+                    if (op.tool === "vision")
+                      return go(
+                        ["fast", "best"].includes(op.edit.model)
+                          ? "ocr"
+                          : "cutout",
                       )
                     if (op.tool === "rename") return go("rename")
                     return submit(
