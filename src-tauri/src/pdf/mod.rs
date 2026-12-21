@@ -22,25 +22,11 @@ use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 pub use view::{inspect, render, search};
-use zeroize::Zeroize;
 
 pub const MAX_PAGES: usize = 10000;
 const MAX_FILE: u64 = 256 * 1024 * 1024;
 
-#[derive(Default, Clone, Deserialize)]
-#[serde(transparent)]
-pub struct Secret(pub String);
-impl std::fmt::Debug for Secret {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("[redacted]")
-    }
-}
-impl Drop for Secret {
-    fn drop(&mut self) {
-        self.0.zeroize();
-    }
-}
-
+pub use crate::archive::Secret;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Page {

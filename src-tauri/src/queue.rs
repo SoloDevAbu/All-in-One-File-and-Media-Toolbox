@@ -40,6 +40,7 @@ struct Pending {
 }
 #[derive(Default)]
 struct State {
+    renaming: Option<u64>,
     waiting: VecDeque<Pending>,
     running: HashMap<u64, (Arc<AtomicBool>, bool)>,
     workers: usize,
@@ -85,10 +86,21 @@ impl Queue {
                 && tasks.len() + state.waiting.len() + state.running.len() <= MAX_BATCH,
             "Queue accepts up to 16,384 active files"
         );
+        if tasks
+            .iter()
+            .any(|t| matches!(t.options.operation, Operation::Rename { .. }))
+        {
+            ensure!(
+                tasks.len() == 1 && state.running.is_empty() && state.waiting.is_empty(),
+                "Wait for other jobs before renaming"
+            );
+        }
         if tasks.iter().any(|t| {
             matches!(
                 t.options.operation,
-                Operation::Pdf { .. }
+                Operation::Metadata { .. }
+                    | Operation::Archive { .. }
+                    | Operation::Pdf { .. }
                     | Operation::Document { .. }
                     | Operation::Convert { .. }
                     | Operation::Image { .. }
@@ -102,6 +114,17 @@ impl Queue {
             // Only unsuccessful terminal updates need the plan for retry. Keep credentials
             // inside Task even while a client is slow to drain updates.
             let mut options = task.options.clone();
+            if let Operation::Metadata { edit } = &mut options.operation {
+                edit.set.clear();
+                edit.remove.clear();
+            }
+            if let Operation::Rename { edit } = &mut options.operation {
+                **edit = Default::default();
+            }
+            if let Operation::Archive { edit } = &mut options.operation {
+                edit.password = Default::default();
+                edit.members.clear();
+            }
             if let Operation::Pdf { edit } = &mut options.operation {
                 **edit = crate::pdf::Edit {
                     mode: edit.mode.clone(),
@@ -190,7 +213,12 @@ impl Queue {
                     job.status = "Completed";
                     job.progress = 100;
                 }
-                Err(_) if cancel.load(Ordering::Acquire) => job.status = "Cancelled",
+                Err(ref e)
+                    if cancel.load(Ordering::Acquire)
+                        && !e.to_string().starts_with("Recovery required") =>
+                {
+                    job.status = "Cancelled"
+                }
                 Err(error) => {
                     job.status = "Failed";
                     job.error = Some(format!("{error:#}"));
@@ -223,12 +251,21 @@ impl State {
         self.refreshed = Some(Instant::now());
     }
     fn next_task(&mut self) -> Option<(Pending, Arc<AtomicBool>)> {
+        if self
+            .renaming
+            .is_some_and(|id| self.running.contains_key(&id))
+        {
+            return None;
+        }
+        self.renaming = None;
         if self.running.len() >= self.limit {
             return None;
         }
         let image = matches!(
             self.waiting.front()?.task.options.operation,
-            Operation::Pdf { .. }
+            Operation::Metadata { .. }
+                | Operation::Archive { .. }
+                | Operation::Pdf { .. }
                 | Operation::Document { .. }
                 | Operation::Convert { .. }
                 | Operation::Image { .. }
@@ -243,7 +280,10 @@ impl State {
         let front = self.waiting.front()?;
         if matches!(
             front.task.options.operation,
-            Operation::Pdf { .. } | Operation::Document { .. }
+            Operation::Metadata { .. }
+                | Operation::Archive { .. }
+                | Operation::Pdf { .. }
+                | Operation::Document { .. }
         ) {
             if !self.media.is_empty() {
                 return None;
@@ -267,6 +307,9 @@ impl State {
                 return None;
             }
             self.media.insert(front.job.id, parallel);
+        }
+        if matches!(front.task.options.operation, Operation::Rename { .. }) {
+            self.renaming = Some(front.job.id);
         }
         let pending = self.waiting.pop_front()?;
         let flag = Arc::new(AtomicBool::new(false));

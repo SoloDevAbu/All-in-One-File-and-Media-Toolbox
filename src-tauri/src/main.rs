@@ -9,7 +9,9 @@ use media_toolbox::{
     queue::Queue,
 };
 use rfd::AsyncFileDialog;
+mod assets;
 mod discovery;
+mod file_views;
 mod pdf_bridge;
 mod updates;
 use discovery::{Discovery, Selection};
@@ -405,8 +407,8 @@ fn cancel(state: State<Workspace>, id: u64) {
 #[tauri::command]
 async fn submit(
     state: State<'_, Workspace>,
-    paths: Vec<PathBuf>,
-    options: Options,
+    mut paths: Vec<PathBuf>,
+    mut options: Options,
     retry_id: Option<u64>,
 ) -> Result<(), String> {
     if paths.is_empty() || paths.len() > MAX_BATCH {
@@ -457,6 +459,19 @@ async fn submit(
     } else {
         Arc::default()
     };
+    if let Operation::Archive { edit } = &mut options.operation {
+        if edit.action == "create" {
+            for p in &paths {
+                edit.members.push((
+                    p.clone(),
+                    inputs.get(p).ok_or("Reselect archive inputs")?.clone(),
+                ));
+            }
+            paths.truncate(1);
+        } else if paths.len() != 1 {
+            return Err("Open one archive at a time".into());
+        }
+    }
     let tasks = paths
         .into_iter()
         .enumerate()
@@ -669,6 +684,7 @@ fn main() {
     }
     let builder = tauri::Builder::default()
         .manage(pdf_bridge::Views::default())
+        .manage(file_views::Views::default())
         .register_uri_scheme_protocol("pdfview", |context, request| {
             let data = context
                 .app_handle()
@@ -706,6 +722,9 @@ fn main() {
             let queue = Queue::new(move |job| {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
+                        Operation::Rename { .. } => "rename",
+                        Operation::Metadata { .. } => "metadata",
+                        Operation::Archive { .. } => "archive",
                         Operation::Media { .. } => "media",
                         Operation::Pdf { .. } => "pdf",
                         Operation::Document { .. } => "document",
@@ -764,7 +783,7 @@ fn main() {
                         .discovery
                         .try_lock()
                         .map_err(|_| "Finish the current selection first".to_string())
-                        .and_then(|mut discovery| discovery.files(paths.clone()));
+                        .and_then(|mut discovery| discovery.dropped(paths.clone()));
                     let _ = window.emit("selection", result.err());
                 }
             }
@@ -772,6 +791,14 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            file_views::rename_preview,
+            file_views::rename_page,
+            file_views::rename_commit,
+            file_views::rename_history,
+            file_views::metadata_view,
+            file_views::archive_index,
+            file_views::archive_page,
+            file_views::stop_file_view,
             document_view,
             pdf_bridge::pdf_clear,
             pdf_bridge::pdf_abort,
@@ -812,6 +839,14 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        file_views::rename_preview,
+        file_views::rename_page,
+        file_views::rename_commit,
+        file_views::rename_history,
+        file_views::metadata_view,
+        file_views::archive_index,
+        file_views::archive_page,
+        file_views::stop_file_view,
         document_view,
         pdf_bridge::pdf_clear,
         pdf_bridge::pdf_abort,
@@ -831,7 +866,7 @@ fn main() {
         cancel,
         configure
     ]);
-    builder
-        .run(tauri::generate_context!())
-        .expect("Tauri failed");
+    let mut context = tauri::generate_context!();
+    assets::install(&mut context);
+    builder.run(context).expect("Tauri failed");
 }

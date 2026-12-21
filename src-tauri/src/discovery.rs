@@ -2,13 +2,12 @@ use media_toolbox::files::{self, Info, MAX_BATCH};
 use serde::Serialize;
 use std::{collections::HashMap, io, path::PathBuf, sync::Mutex};
 
-type Paths = Box<dyn Iterator<Item = io::Result<PathBuf>> + Send>;
+type Paths = Box<dyn Iterator<Item = io::Result<(PathBuf, PathBuf)>> + Send>;
 const PAGE: usize = 256;
 
 #[derive(Default)]
 pub struct Discovery {
     paths: Option<Paths>,
-    root: Option<PathBuf>,
     scanned: usize,
     found: usize,
 }
@@ -25,7 +24,27 @@ impl Discovery {
         if paths.len() > MAX_BATCH {
             return Err("Select at most 16,384 files at once".into());
         }
-        self.start(Box::new(paths.into_iter().map(Ok)), None)
+        self.start(Box::new(paths.into_iter().map(|p| Ok((p, PathBuf::new())))))
+    }
+    // Directory enumeration starts in read(), on the existing paged selection worker.
+    pub fn dropped(&mut self, paths: Vec<PathBuf>) -> Result<(), String> {
+        if paths.len() > MAX_BATCH {
+            return Err("Too many dropped paths".into());
+        }
+        self.start(Box::new(paths.into_iter().flat_map(|root| {
+            let parent = root.parent().unwrap_or(&root).to_owned();
+            walkdir::WalkDir::new(root)
+                .follow_root_links(false)
+                .max_open(8)
+                .into_iter()
+                .filter_map(move |entry| match entry {
+                    Ok(item) if item.file_type().is_file() => {
+                        Some(Ok((item.into_path(), parent.clone())))
+                    }
+                    Ok(_) => None,
+                    Err(e) => Some(Err(io::Error::from(e))),
+                })
+        })))
     }
     pub fn folder(&mut self, path: PathBuf, recursive: bool) -> Result<(), String> {
         let root = files::selected(&path, true).map_err(|e| e.to_string())?;
@@ -33,23 +52,19 @@ impl Discovery {
             .max_depth(if recursive { usize::MAX } else { 1 })
             .max_open(8)
             .into_iter();
-        self.start(
-            Box::new(entries.filter_map(|entry| match entry {
-                Ok(item) if item.file_type().is_file() => Some(Ok(item.into_path())),
-                Ok(_) => None,
-                Err(e) => Some(Err(io::Error::from(e))),
-            })),
-            Some(root),
-        )
+        self.start(Box::new(entries.filter_map(move |entry| match entry {
+            Ok(item) if item.file_type().is_file() => Some(Ok((item.into_path(), root.clone()))),
+            Ok(_) => None,
+            Err(e) => Some(Err(io::Error::from(e))),
+        })))
     }
-    fn start(&mut self, paths: Paths, root: Option<PathBuf>) -> Result<(), String> {
+    fn start(&mut self, paths: Paths) -> Result<(), String> {
         if self.paths.is_some() {
             return Err("Finish the current selection first".into());
         }
         self.scanned = 0;
         self.found = 0;
         self.paths = Some(paths);
-        self.root = root;
         Ok(())
     }
     pub fn read(&mut self, inputs: &Mutex<HashMap<PathBuf, PathBuf>>) -> Selection {
@@ -75,7 +90,7 @@ impl Discovery {
                 page.errors.push("Selection stopped at 16,384 files".into());
                 return page;
             }
-            let path = match item {
+            let (path, root) = match item {
                 Ok(p) => p,
                 Err(e) => {
                     page.errors.push(e.to_string());
@@ -91,10 +106,10 @@ impl Discovery {
                             .push("Clear files before adding more (16,384 maximum)".into());
                         return page;
                     }
-                    let relative = self
-                        .root
-                        .as_ref()
-                        .and_then(|root| info.path.parent()?.strip_prefix(root).ok())
+                    let relative = path
+                        .parent()
+                        .filter(|_| !root.as_os_str().is_empty())
+                        .and_then(|dir| dir.strip_prefix(root).ok())
                         .unwrap_or_else(|| std::path::Path::new(""));
                     known.insert(info.path.clone(), relative.to_path_buf());
                     self.found += 1;
@@ -130,6 +145,26 @@ mod tests {
             inputs.lock().unwrap()[&page.files[0].path],
             PathBuf::from("子")
         );
+    }
+    #[test]
+    fn dropped_folders_have_distinct_roots() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = ["a", "b"].map(|s| root.path().join(s));
+        for p in &paths {
+            fs::create_dir(p).unwrap();
+            fs::write(p.join("file.png"), b"test").unwrap();
+        }
+        let mut discovery = Discovery::default();
+        discovery.dropped(paths.to_vec()).unwrap();
+        let inputs = Mutex::default();
+        let page = discovery.read(&inputs);
+        assert_eq!(page.files.len(), 2);
+        for (i, item) in page.files.iter().enumerate() {
+            assert_eq!(
+                inputs.lock().unwrap()[&item.path],
+                PathBuf::from(["a", "b"][i])
+            );
+        }
     }
     #[test]
     fn pages_stop_at_capacity_and_ignore_subdirectories() {

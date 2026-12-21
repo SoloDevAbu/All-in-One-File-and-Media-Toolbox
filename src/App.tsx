@@ -44,6 +44,12 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
+const loadMetadata = () => import("./filetools/Metadata")
+const Metadata = lazy(loadMetadata)
+const loadRename = () => import("./filetools/Rename")
+const Rename = lazy(loadRename)
+const loadArchive = () => import("./filetools/Archive")
+const ArchiveStudio = lazy(loadArchive)
 const loadDocuments = () => import("./documents/Studio")
 const DocumentStudio = lazy(loadDocuments)
 const loadPDF = () => import("./pdf/Studio")
@@ -55,12 +61,19 @@ const loadEditor = () => import("./images/Editor")
 const loadControls = () => import("./Controls")
 // Browser previews can lose their local HTTP connection after initial load.
 if (!desktop) {
-  void loadPDF()
-  void loadDocuments()
-  void loadMedia()
-  void loadJobs()
-  void loadEditor()
-  void loadControls()
+  void Promise.all([
+    loadMetadata(),
+    loadRename(),
+    loadArchive(),
+    loadPDF(),
+    loadDocuments(),
+    loadMedia(),
+    loadJobs(),
+    loadEditor(),
+    loadControls(),
+  ]).then(() => {
+    document.documentElement.dataset.offlineReady = "true"
+  })
 }
 const Editor = lazy(loadEditor)
 const Jobs = lazy(loadJobs)
@@ -288,7 +301,8 @@ export default function App() {
       ),
     )
 
-  const editing = !searching && tool && tool.category !== 6
+  const editing =
+    !searching && tool && (tool.category !== 6 || tool.id === "rename")
   const historyPage = page === "Processing History"
   return (
     <div
@@ -490,6 +504,70 @@ export default function App() {
                   </p>
                 )}
               </>
+            ) : tool?.category === 7 ? (
+              <Suspense fallback={null}>
+                <Metadata
+                  key={tool.id}
+                  clean={tool.id === "metaclean"}
+                  files={files}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  busy={discovering}
+                  {...destination}
+                  submit={(edit) =>
+                    void submit(
+                      selected.map((f) => f.path),
+                      {
+                        operation: { tool: "metadata", edit },
+                        directory,
+                        report: false,
+                        overwrite: false,
+                        suffix: settings.suffix,
+                      },
+                    )
+                  }
+                />
+              </Suspense>
+            ) : tool?.id === "rename" ? (
+              <Suspense fallback={null}>
+                <Rename
+                  files={files}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  busy={discovering}
+                  queued={() => {
+                    remove()
+                    go("Processing Queue")
+                  }}
+                />
+              </Suspense>
+            ) : tool?.category === 5 ? (
+              <Suspense fallback={null}>
+                <ArchiveStudio
+                  key={tool.id}
+                  extract={tool.id === "extract"}
+                  files={files}
+                  pick={pick}
+                  toggle={toggle}
+                  remove={remove}
+                  busy={discovering}
+                  {...destination}
+                  submit={(edit) =>
+                    void submit(
+                      selected.map((f) => f.path),
+                      {
+                        operation: { tool: "archive", edit },
+                        directory,
+                        report: false,
+                        overwrite: false,
+                        suffix: settings.suffix,
+                      },
+                    )
+                  }
+                />
+              </Suspense>
             ) : tool?.category === 0 ? (
               <Suspense fallback={null}>
                 <Editor
@@ -608,8 +686,18 @@ export default function App() {
                   history={historyPage}
                   clear={() => clearJobs(historyPage)}
                   cancel={(id) => invoke("cancel", { id }).catch(fail)}
-                  retry={(job) =>
-                    submit(
+                  retry={(job) => {
+                    const op = job.options.operation
+                    if (op.tool === "archive")
+                      return go(
+                        op.edit.action === "create" ? "archive" : "extract",
+                      )
+                    if (op.tool === "metadata")
+                      return go(
+                        op.edit.action === "clear" ? "metaclean" : "metadata",
+                      )
+                    if (op.tool === "rename") return go("rename")
+                    return submit(
                       [job.source],
                       {
                         ...job.options,
@@ -618,7 +706,7 @@ export default function App() {
                       },
                       job.id,
                     )
-                  }
+                  }}
                 />
               </Suspense>
             )}

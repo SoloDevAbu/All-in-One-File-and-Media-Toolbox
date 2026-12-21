@@ -94,7 +94,7 @@ const Result = memo(function Result({ job }: { job: Job }) {
       ) : (
         <code>{job.output?.value}</code>
       )}
-      {["image", "media", "pdf", "document"].includes(
+      {["image", "media", "pdf", "document", "archive"].includes(
         job.options.operation.tool,
       ) && (
         <Difference
@@ -126,6 +126,12 @@ const Result = memo(function Result({ job }: { job: Job }) {
 function Retry({ job, retry }: { job: Job; retry: (job: Job) => void }) {
   const op = job.options.operation
   const [show, set] = useState(false)
+  if (op.tool === "archive" || op.tool === "rename" || op.tool === "metadata")
+    return (
+      <button className="link" onClick={() => retry(job)}>
+        Review and retry
+      </button>
+    )
   if (
     op.tool === "pdf" &&
     (op.edit.mode === "protect" ||

@@ -1,7 +1,12 @@
 //! Short-lived offline document worker. Its parent owns the private working
 //! directory, process deadline, cancellation, destination and publication.
+mod archive;
+mod file_protocol;
+mod file_worker;
 mod office;
 mod package;
+#[path = "paths.rs"]
+mod portable;
 mod protocol;
 mod sheets;
 mod text;
@@ -137,6 +142,9 @@ fn main() {
         if libc::setrlimit(libc::RLIMIT_AS, &cap) != 0 {
             std::process::exit(1);
         }
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--file-job")) {
+        return file_worker::main();
     }
     let result = (|| -> Result<Preview> {
         let req = serde_json::from_reader(fs::File::open("request.json")?.take(64 * 1024))?;

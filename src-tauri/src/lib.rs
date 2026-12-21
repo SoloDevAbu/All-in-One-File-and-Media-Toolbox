@@ -1,7 +1,12 @@
+pub mod archive;
 pub mod documents;
+mod file_worker;
 pub mod files;
 pub mod imaging;
 pub mod media;
+pub mod metadata;
 pub mod pdf;
+pub mod portable;
 pub mod processing;
 pub mod queue;
+pub mod rename;

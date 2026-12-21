@@ -1,4 +1,5 @@
 import {
+  ListOrdered,
   Sheet,
   Presentation,
   FilePlus2,
@@ -502,16 +503,51 @@ export const tools = [
     icon: FileSearch,
     color: "purple",
   },
-] as const
-export type Tool = (typeof tools)[number]["id"]
-export const upcoming = [
   {
+    id: "metadata",
+    title: "Metadata Manager",
+    description:
+      "Inspect, edit and export EXIF, IPTC, XMP, audio, PDF and document tags.",
+    category: 7,
+    icon: Tags,
+    color: "purple",
+  },
+  {
+    id: "metaclean",
+    title: "Metadata Remover",
+    description:
+      "Remove location, camera and personal information from copies.",
+    category: 7,
+    icon: Eraser,
+    color: "blue",
+  },
+  {
+    id: "rename",
+    title: "Bulk File Renamer",
+    description: "Rename files in batches with rules, numbers and templates.",
+    category: 6,
+    icon: ListOrdered,
+    color: "orange",
+  },
+  {
+    id: "archive",
+    title: "Archive Manager",
+    description: "Create ZIP, TAR, GZIP, TAR.GZ and 7z archives.",
+    category: 5,
+    icon: Archive,
+    color: "purple",
+  },
+  {
+    id: "extract",
     title: "Archive Extractor",
+    description: "Browse, verify and extract individual files or folders.",
     category: 5,
     icon: FileArchive,
     color: "green",
   },
-  { title: "Metadata Remover", category: 7, icon: Eraser, color: "blue" },
+] as const
+export type Tool = (typeof tools)[number]["id"]
+export const upcoming = [
   { title: "Text Recognition", category: 8, icon: ScanText, color: "purple" },
 ]
 export const matches = (

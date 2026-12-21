@@ -37,6 +37,27 @@
   try {
     await click("Browse files")
     await wait(() => document.body.innerText.includes("sample.png"))
+    for (const [name, ready, capture] of [
+      ["Archive Manager", "Create archive", "archive"],
+      ["Bulk File Renamer", "sample-001.png", "rename"],
+      ["Metadata Manager", "Dimensions", "metadata"],
+    ]) {
+      await click(name)
+      await wait(() => document.querySelector(".ft")?.innerText.includes(ready))
+      if (capture === "archive") {
+        await click("Extract")
+        await wait(() =>
+          document.querySelector(".ft")?.innerText.includes("Browse contents"),
+        )
+        await click("Create")
+      }
+      if (window.captureTools) {
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        await invoke("measure", { sample: { capture } })
+        await new Promise((resolve) => setTimeout(resolve, 950))
+      }
+      await click("Dashboard")
+    }
     await click("Image Converter")
     await see("convert")
     await click("Convert images")

@@ -1,11 +1,14 @@
 # All-in-One-File-and-Media-Toolbox
 
-A local desktop toolbox for Windows x64 and Apple Silicon. Phase 4.2 includes file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
+A local desktop toolbox for Windows x64 and Apple Silicon. Phase 5 includes archive management, bulk renaming, metadata management, file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
 
 ## Use the desktop app
 
-Drop files, browse for files or add a folder (up to 16,384 regular files, including subfolders when using the image or media editor’s Folder button). Select the files to process, open a tool and start a batch. Search by tool name, category or format with Ctrl+K or Command+K.
+Drop files, browse for files or add a folder (up to 16,384 regular files, including subfolders in dropped folders and in the file, image and media workspaces). Select the files to process, open a tool and start a batch. Search by tool name, category or format with Ctrl+K or Command+K.
 
+- **[Archive Manager](docs/file-tools.md#archives)** creates ZIP, TAR, TAR.GZ and 7z files, compresses single files with GZIP, browses, tests and extracts into a new folder. Archive Extractor opens directly in extraction mode.
+- **[Bulk File Renamer](docs/file-tools.md#rename)** previews ordered rules, flags conflicts and asks before changing names in place. Undo or recover the last operation here.
+- **[Metadata Manager](docs/file-tools.md#metadata)** inspects tags and exports JSON. Edit or clean supported fields on copies. Metadata Remover opens the privacy controls. Check residual tags before sharing.
 - **File Information** displays metadata and can save a JSON report.
 - **Checksum Generator** streams MD5, SHA-1 or SHA-256 and optionally saves a text digest. Use SHA-256 for integrity checks. MD5 and SHA-1 are for legacy compatibility.
 - **[Image Compressor](docs/images/compress.png)** starts with Balanced WebP. Adjust quality, use a preset or request a file size in KiB. Compare uses scaled previews at the selected quality. Measure size runs the complete export in memory for the displayed file. Automatic optimization tries stronger PNG compression or, for lossy output larger than its input, reduces quality by up to 12 points. An explicit size target takes priority. A failed target produces an error and no output.

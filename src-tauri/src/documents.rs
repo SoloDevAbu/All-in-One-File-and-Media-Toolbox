@@ -47,7 +47,7 @@ fn kind(path: &Path) -> String {
     }
 }
 #[cfg(windows)]
-mod job {
+pub(crate) mod job {
     use super::*;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::{
@@ -350,6 +350,16 @@ pub fn self_check() -> Result<()> {
         },
         &ctx,
     )?;
+    // Verify the installed worker's archive pipe using the actual ZIP-based document.
+    let archive = crate::archive::Edit {
+        action: "test".into(),
+        format: "zip".into(),
+        level: 1,
+        max_entries: 100,
+        max_mib: 16,
+        ..Default::default()
+    };
+    archive.run(&files[0], &ctx, None)?;
     let result = view(Some(&files[0]), Edit::default(), Window::default(), &ctx)?;
     ensure!(
         result["preview"]["words"] == 3,
