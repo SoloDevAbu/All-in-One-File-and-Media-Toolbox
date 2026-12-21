@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 960 720">
+<defs>
+ <linearGradient id="wall" x2="1" y2="1"><stop stop-color="#ffd9ba"/><stop offset="1" stop-color="#dc8273"/></linearGradient>
+ <linearGradient id="ceramic"><stop stop-color="#22515c"/><stop offset=".25" stop-color="#368685"/><stop offset=".72" stop-color="#155564"/><stop offset="1" stop-color="#163349"/></linearGradient>
+ <linearGradient id="leaf" x2="1" y2="1"><stop stop-color="#96ae69"/><stop offset="1" stop-color="#1d5443"/></linearGradient>
+</defs>
+<rect width="960" height="720" fill="url(#wall)"/>
+<rect y="544" width="960" height="176" fill="#ffdcb6"/>
+<ellipse cx="543" cy="607" rx="231" ry="24" fill="#8d4058" opacity=".22"/>
+<ellipse cx="480" cy="301" rx="68" ry="15" fill="#102a3b"/>
+<path d="M470 323Q475 162 388 88M485 340Q485 189 591 122M475 363Q466 204 313 198" stroke="#254432" fill="none" stroke-width="8"/>
+<path fill="url(#leaf)" d="M442 164Q314 196 284 45Q426 45 442 164M503 239Q482 94 683 65Q648 231 503 239M397 225Q279 258 236 166Q327 148 397 225M467 211Q392 103 509 51Q554 166 467 211M507 270Q600 163 695 249Q644 319 507 270"/>
+<path fill="url(#ceramic)" d="M412 300Q480 318 548 300V342C550 403 700 467 580 598Q480 634 380 598C260 467 410 403 412 342Z"/>
+<path d="M412 313Q480 332 548 313M346 472Q480 516 614 472M345 490Q480 534 615 490" stroke="#f6c771" fill="none" stroke-width="6"/>
+</svg>

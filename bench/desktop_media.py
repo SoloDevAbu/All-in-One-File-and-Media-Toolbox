@@ -73,6 +73,7 @@ def measure(binary):
             "peak_cpu_pct": round(cpu, 2),
             "max_processes": workers,
             "timelines": timings,
+            "vision_ms": {e["vision"]:e["ms"] for e in events if "vision" in e},
             "pdf": next(e["pdf"] for e in events if "pdf" in e),
             "documents": next(e["documents"] for e in events if "documents" in e),
         }

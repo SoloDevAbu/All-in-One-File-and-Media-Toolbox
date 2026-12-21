@@ -504,6 +504,24 @@ export const tools = [
     color: "purple",
   },
   {
+    id: "ocr",
+    title: "Text Recognition",
+    description:
+      "Read English text in scans, screenshots and PDFs with offline OCR.",
+    category: 8,
+    icon: ScanText,
+    color: "purple",
+  },
+  {
+    id: "cutout",
+    title: "Background Remover",
+    description:
+      "Remove image backgrounds with AI, refine edges and replace the backdrop.",
+    category: 8,
+    icon: WandSparkles,
+    color: "blue",
+  },
+  {
     id: "metadata",
     title: "Metadata Manager",
     description:
@@ -547,9 +565,12 @@ export const tools = [
   },
 ] as const
 export type Tool = (typeof tools)[number]["id"]
-export const upcoming = [
-  { title: "Text Recognition", category: 8, icon: ScanText, color: "purple" },
-]
+export const upcoming: {
+  title: string
+  category: number
+  icon: typeof ScanText
+  color: string
+}[] = []
 export const matches = (
   query: string,
   item: { title: string; description?: string; category: number },

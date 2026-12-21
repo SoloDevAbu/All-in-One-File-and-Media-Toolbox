@@ -1,0 +1,2 @@
+/* Use the OS font already mapped by WebKit or WebView2. */
+:root { --ui-font: system-ui, sans-serif; }

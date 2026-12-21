@@ -27,6 +27,13 @@ pub struct Job {
 impl Options {
     fn snapshot(&self) -> Options {
         let operation = match &self.operation {
+            Operation::Vision { edit } => Operation::Vision {
+                edit: Box::new(crate::vision::Edit {
+                    model: edit.model.clone(),
+                    format: edit.format.clone(),
+                    ..Default::default()
+                }),
+            },
             Operation::Metadata { edit } => Operation::Metadata {
                 edit: Box::new(crate::metadata::Edit {
                     action: edit.action.clone(),
@@ -137,7 +144,8 @@ impl Queue {
         if tasks.iter().any(|t| {
             matches!(
                 t.options.operation,
-                Operation::Metadata { .. }
+                Operation::Vision { .. }
+                    | Operation::Metadata { .. }
                     | Operation::Archive { .. }
                     | Operation::Pdf { .. }
                     | Operation::Document { .. }
@@ -291,7 +299,8 @@ impl State {
         }
         let image = matches!(
             self.waiting.front()?.task.options.operation,
-            Operation::Metadata { .. }
+            Operation::Vision { .. }
+                | Operation::Metadata { .. }
                 | Operation::Archive { .. }
                 | Operation::Pdf { .. }
                 | Operation::Document { .. }
@@ -308,7 +317,8 @@ impl State {
         let front = self.waiting.front()?;
         if matches!(
             front.task.options.operation,
-            Operation::Metadata { .. }
+            Operation::Vision { .. }
+                | Operation::Metadata { .. }
                 | Operation::Archive { .. }
                 | Operation::Pdf { .. }
                 | Operation::Document { .. }

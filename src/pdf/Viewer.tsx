@@ -26,7 +26,7 @@ type Props = {
 }
 
 let nextRender = 0
-function Sheet({
+export function Sheet({
   path,
   password,
   page,

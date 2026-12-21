@@ -35,6 +35,7 @@ import { Controls, Actions, Estimate } from "./Controls"
 import "./studio.css"
 
 type Props = DestinationProps & {
+  openOCR: () => void
   id: string
   files: Source[]
   busy: boolean
@@ -78,6 +79,7 @@ function useDocuments(files: Source[], password: string) {
   return result?.files === files ? result : undefined
 }
 export default function Studio({
+  openOCR,
   id,
   files,
   toggle,
@@ -365,7 +367,10 @@ export default function Studio({
           )}
           {info?.scanned && (
             <small className="pdfAlert">
-              No text detected on the first pages. Scanned pages require OCR.
+              No text detected on the first pages. Scanned pages require OCR.{" "}
+              <button className="link" onClick={openOCR}>
+                Open Text Recognition
+              </button>
             </small>
           )}
           {signed && (

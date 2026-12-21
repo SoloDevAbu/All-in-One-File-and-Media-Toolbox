@@ -11,6 +11,7 @@ mod assemble;
 #[cfg(any(test, target_os = "macos"))]
 mod embedded;
 mod export;
+pub(crate) mod ocr;
 mod structure;
 mod view;
 use crate::{

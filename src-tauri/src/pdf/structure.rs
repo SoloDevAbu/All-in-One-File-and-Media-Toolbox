@@ -173,7 +173,7 @@ pub(super) fn inherited<'a>(d: &'a Document, mut id: ObjectId, key: &[u8]) -> Re
     }
     bail!("Excessive page tree depth")
 }
-fn page_box(d: &Document, id: ObjectId) -> Result<[f32; 4]> {
+pub(super) fn page_box(d: &Document, id: ObjectId) -> Result<[f32; 4]> {
     let arr = inherited(d, id, b"CropBox")
         .or_else(|_| inherited(d, id, b"MediaBox"))?
         .as_array()?;
@@ -185,7 +185,7 @@ fn page_box(d: &Document, id: ObjectId) -> Result<[f32; 4]> {
         arr[3].as_float()?,
     ])
 }
-fn bind(d: &Document, resources: &mut Dictionary, kind: &str, id: ObjectId) -> String {
+pub(super) fn bind(d: &Document, resources: &mut Dictionary, kind: &str, id: ObjectId) -> String {
     let mut entries = resources
         .get_deref(kind.as_bytes(), d)
         .and_then(Object::as_dict)

@@ -14,6 +14,7 @@ mod discovery;
 mod file_views;
 mod pdf_bridge;
 mod updates;
+mod vision_bridge;
 use discovery::{Discovery, Selection};
 use std::{
     collections::HashMap,
@@ -28,6 +29,9 @@ use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, WindowEvent};
 use updates::Updates;
 
 struct Workspace {
+    vision_proxy: Mutex<media_toolbox::vision::Proxy>,
+    vision_cancel: Mutex<Arc<AtomicBool>>,
+    clips: Mutex<HashMap<PathBuf, tempfile::NamedTempFile>>,
     proxy: Mutex<PreviewCache>,
     media_clip: Mutex<Option<tempfile::NamedTempFile>>,
     media_dir: Mutex<Option<tempfile::TempDir>>,
@@ -142,6 +146,12 @@ async fn read_inputs(app: AppHandle) -> Result<Selection, String> {
 async fn release_inputs(app: AppHandle, path: Option<PathBuf>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Workspace>();
+        let mut clips = state.clips.lock().unwrap();
+        if let Some(p) = path.as_ref() {
+            clips.remove(p);
+        } else {
+            clips.clear();
+        }
         let mut discovery = state.discovery.lock().unwrap();
         let mut inputs = state.inputs.lock().unwrap();
         if let Some(path) = path {
@@ -421,6 +431,15 @@ async fn submit(
     if paths.len() > 1 && options.overwrite {
         return Err("Batch jobs always preserve existing files".into());
     }
+    if options.directory.is_none() && {
+        let clips = state.clips.lock().unwrap();
+        paths.iter().any(|p| clips.contains_key(p))
+    } {
+        return Err("Choose an output folder for clipboard images".into());
+    }
+    if let Operation::Vision { edit } = &mut options.operation {
+        state.allow_vision(edit, &paths)?;
+    }
     options.validate().map_err(|e| e.to_string())?;
     let inputs = state.inputs.lock().unwrap();
     if let Operation::Pdf { edit } = &options.operation {
@@ -513,11 +532,26 @@ fn finish_smoke(app: tauri::AppHandle, passed: bool) {
 
 #[cfg(feature = "native-smoke")]
 #[tauri::command]
-async fn pdf_fixture(app: AppHandle) -> Result<(), String> {
+async fn pdf_fixture(app: AppHandle, vision: Option<String>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
         let state = app.state::<Workspace>();
         let path = state.fixture.path().canonicalize()?.join("Field notes.pdf");
         media_toolbox::pdf::fixture(&path, 100)?;
+        let path = match vision.as_deref() {
+            Some("ocr") => {
+                let scan = path.with_extension("jpg");
+                fs::write(&scan, media_toolbox::pdf::render(&path, "", 1, 1000)?)?;
+                scan
+            }
+            Some("cutout") => {
+                let svg = path.with_extension("svg");
+                fs::write(&svg, include_bytes!("../../tests/fixtures/product.svg"))?;
+                let plant = path.with_file_name("Ceramic vase.png");
+                files::write_png(&files::decode(&svg)?, &mut fs::File::create(&plant)?)?;
+                plant
+            }
+            _ => path,
+        };
         state
             .discovery
             .lock()
@@ -677,6 +711,7 @@ fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--verify-bundled-media"))
     {
         if let Err(e) = media_toolbox::media::self_check()
+            .and_then(|_| media_toolbox::vision::self_check())
             .and_then(|_| media_toolbox::pdf::self_check())
             .and_then(|_| media_toolbox::documents::self_check())
         {
@@ -695,7 +730,14 @@ fn main() {
                 .take(request.uri().path().trim_start_matches('/'));
             tauri::http::Response::builder()
                 .status(if data.is_empty() { 404 } else { 200 })
-                .header("Content-Type", "image/jpeg")
+                .header(
+                    "Content-Type",
+                    if data.starts_with(b"\x89PNG") {
+                        "image/png"
+                    } else {
+                        "image/jpeg"
+                    },
+                )
                 .header("Cache-Control", "no-store")
                 .body(data)
                 .unwrap()
@@ -733,6 +775,7 @@ fn main() {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
                         Operation::Rename { .. } => "rename",
+                        Operation::Vision { .. } => "vision",
                         Operation::Metadata { .. } => "metadata",
                         Operation::Archive { .. } => "archive",
                         Operation::Media { .. } => "media",
@@ -754,6 +797,9 @@ fn main() {
                 }
             });
             app.manage(Workspace {
+                vision_cancel: Mutex::default(),
+                vision_proxy: Mutex::default(),
+                clips: Mutex::default(),
                 media_dir: Mutex::default(),
                 media_clip: Mutex::default(),
                 updates,
@@ -811,6 +857,8 @@ fn main() {
     #[cfg(feature = "native-smoke")]
     let builder = builder
         .invoke_handler(tauri::generate_handler![
+            vision_bridge::vision,
+            vision_bridge::vision_paste,
             file_views::rename_preview,
             file_views::rename_page,
             file_views::rename_commit,
@@ -867,6 +915,8 @@ fn main() {
         });
     #[cfg(not(feature = "native-smoke"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        vision_bridge::vision,
+        vision_bridge::vision_paste,
         file_views::rename_preview,
         file_views::rename_page,
         file_views::rename_commit,

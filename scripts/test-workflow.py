@@ -10,7 +10,7 @@ import tempfile
 import time
 import unittest
 
-from cloud_runtime import current, inventory
+from cloud_runtime import current, inventory, check_runtime
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -20,6 +20,15 @@ class WorkflowTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+
+    def test_repeat_vision_setup(self):
+        for name in ("file-NOTICES.txt", "toolbox-vision", "libonnxruntime.so.1.23.2", "VISION-NOTICES.txt",
+                     "eng.traineddata", "u2netp.onnx"):
+            (self.root / name).touch()
+        check_runtime(self.root, set())
+        (self.root / "u2net.onnx").touch()
+        with self.assertRaises(ValueError):
+            check_runtime(self.root, set())
 
     def test_local_manifest(self):
         root = self.root / "cache"

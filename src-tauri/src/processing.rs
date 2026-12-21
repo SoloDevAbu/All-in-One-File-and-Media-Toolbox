@@ -34,6 +34,9 @@ pub enum Format {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Operation {
+    Vision {
+        edit: Box<crate::vision::Edit>,
+    },
     Metadata {
         edit: Box<crate::metadata::Edit>,
     },
@@ -85,6 +88,13 @@ impl Options {
                     .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)),
             "Use up to 32 letters, digits, hyphens or underscores"
         );
+        if let Operation::Vision { edit } = &self.operation {
+            edit.validate()?;
+            ensure!(
+                !self.overwrite && !self.report,
+                "Vision exports preserve originals"
+            );
+        }
         if let Operation::Metadata { edit } = &self.operation {
             edit.validate()?;
             ensure!(
@@ -164,6 +174,7 @@ struct Information;
 // operations so dispatch doesn't copy file lists, page maps or credentials.
 pub fn registry(operation: &Operation) -> &dyn Processor {
     match operation {
+        Operation::Vision { edit } => edit.as_ref(),
         Operation::Metadata { edit } => edit.as_ref(),
         Operation::Rename { edit } => edit.as_ref(),
         Operation::Archive { edit } => edit.as_ref(),

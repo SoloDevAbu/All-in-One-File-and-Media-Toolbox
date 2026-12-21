@@ -292,3 +292,37 @@ The first trial removed 42,233 bytes from initial JS but selecting 100 items ros
 Five alternating x86-64 Linux development trials measured medians of 249.5 → 225.1 ms for the 4K PNG to JPEG case and 95,033 → 102,108 files/s for the 100-file SHA-256 queue. The ranges overlapped. The Phase 5 fixture executable predates the final browser readiness fix. Do not use this comparison as a native release result. The queue includes file opens, canonicalization, hashing, progress and scheduling. No path or metadata revalidation was dropped. Reports retain each queue cycle and repeat the short 4K case twice after all original workloads. The original first 4K result and five-cycle queue median still feed the gates.
 
 For planning only, consider a **7,000,000-byte** macOS full installer review limit with independent component budgets, about 4.7% above the merged DMG. This would need separate owner approval and validation over multiple signed release candidates. Keep the existing Windows limits. The initial Windows trial measured a 295,136,992-byte offline WebView2 payload and 39,081,290 bytes of installed application files before installer compression. These values cannot be added to estimate final NSIS size. Compare actual signed and unsigned artifacts separately.
+
+## Phase 6 vision workloads
+
+Keep all earlier checks, including the complete installer size gates. Run `python3 bench/vision.py /tmp/vision.json` after preparing the worker. This uses real inference on deterministic inputs with local fonts. It checks clean, rotated, noisy, low-contrast and skewed text, CER, WER, foreground IoU, thin strands, repeat inference, clean shutdown, initialization, CPU time and sampled worker RSS. The native desktop run also drives both workspaces with the full process tree sampled by desktop_media.py. The installed-app probe invokes both bundled models. Scheduled and dispatch jobs additionally run the 3,840² mask and optional pack lifecycle tests. To reproduce, run `python3 scripts/build-vision.py --test-packs` and `VISION_PACKS="$PWD/src-tauri/target/vision/downloads" cargo test --manifest-path src-tauri/Cargo.toml --locked --test vision -- --ignored --nocapture`. Optional packs stay out of the installer.
+
+### Linux x64 Cloud observations
+
+One run on the development host, with a 10 ms worker RSS sampler. Load includes process launch and piping the model. Timings exclude desktop decoding and export. No accelerator was used. CPU seconds cover initialization and the entire set of cases for each model.
+
+| Model | Model bytes | Load ms | Frame ms | Peak MiB | CPU seconds | Quality |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| English fast | 4,113,088 | 88 | 15–79 | 25.83 | 0.21 | CER and WER 0 on five generated lines |
+| Compact foreground | 4,574,861 | 62 | 672–976 | 311.91 | 1.68 | IoU 0.9525 |
+| English best | 15,400,601 | 111 | 35–182 | 60.01 | 0.38 | CER and WER 0 on the same lines |
+| Full foreground | 175,997,641 | 1,499 | 1,381–1,478 | 634.31 | 4.13 | IoU 0.9624 |
+
+The compact foreground worker peaked at 506.79 MiB with default arena and memory patterns, then 306.61 MiB with both disabled on the same test. IoU was unchanged. Synthetic strand recall ranged from 1 for compact to 0 for full. This measures a limited geometric fixture, not photographic hair quality. Review difficult subjects by eye. A CPU-only stock runtime kept the implementation small enough to avoid a custom operator build. Benchmark a reduced runtime separately before adopting it. No hardware acceleration claims.
+
+Linux required components were 5,512,264 bytes for the worker including OCR, 22,326,072 for ONNX Runtime, 8,687,949 for both standard models and 374,944 for notices. Optional data uses 191,398,242 bytes for both packs plus filesystem overhead. Installation stages one extra copy until atomic promotion. Inference uses memory pipes. Temporary storage includes one staged export, clipboard PNGs up to 128 MiB combined, the source PDF assembled for an image, or text and document worker staging for DOCX. Output sizes depend on content. No Linux figure substitutes for full native installer measurements.
+
+### First hosted Phase 6 package measurements
+
+[Desktop on fbbc7fb](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/50828099428) measured both production packages before the follow-up encoder reuse and app-local Windows CRT work. Both installed probes and the re-downloaded SHA-256 checks passed. Compare to the [PR #10 builds](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/50789803535). These are individual hosted runs, with timing variability.
+
+| Target | Base installed B | With vision B | Base installer B | With vision B | Worker B | ONNX library B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Windows x64 | 39,081,290 | 67,161,035 | 311,195,232 | 322,534,780 | 4,444,672 | 14,186,016 |
+| macOS ARM64 | 18,271,863 | 67,038,644 | 6,671,793 | 20,815,846 | 4,332,624 | 35,138,784 |
+
+Each package includes English fast (4,113,088 bytes) and U²-Net P (4,574,861 bytes). The standard Windows payload adds about 28 MB installed before the CRT. The corresponding Apple delta is about 49 MB. Windows still includes the offline WebView2 installer. The Apple host's individual LZMA estimates were 1,587,612 bytes for English, 4,204,556 for U²-Net P, 1,450,764 for the OCR worker and 6,161,368 for ONNX. The foreground model alone exceeds the 3,999,421-byte installer ceiling on that basis. Keep measuring the actual complete DMG. Removing the mandatory runtime or moving weights to a download conflicts with offline installation.
+
+The existing DMG gate already failed before Phase 6. The first Windows release executable was 11,613,696 bytes, a new size miss. For planning only, consider a full **23,000,000-byte DMG** review limit (roughly ten percent over this first measured package), with separate tracking of 7 MB for the non-vision base and each worker, notice and model contribution. This needs explicit owner approval and several signed-build measurements. No threshold or reference changes are included.
+
+The follow-up routes resizing through the existing RGBA resampler and dispatches directly to PNG and WebP encoders. On the same Linux x64 release smoke build this reduced the executable from 11,466,008 to 11,389,048 bytes before the additional IPC consolidation. The release builds also shorten Cargo registry source paths in panic diagnostics to `crates/<package-version>/...`, retaining file and line information. The earlier Linux binary contained 545 absolute registry paths. The Windows target uses the system UI font like macOS and requests multiple rounds of MSVC identical code folding. Preserve unwinding, full offline dependencies and full package measurement.

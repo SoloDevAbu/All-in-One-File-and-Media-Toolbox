@@ -29,6 +29,7 @@ export type Info = {
 export type Selection = { files: Info[]; errors: string[] }
 export type Options = {
   operation:
+    | { tool: "vision"; edit: import("./vision/plan").Edit }
     | { tool: "rename" }
     | { tool: "metadata"; edit: import("./filetools/Metadata").MetadataEdit }
     | { tool: "archive"; edit: import("./filetools/Archive").ArchiveEdit }

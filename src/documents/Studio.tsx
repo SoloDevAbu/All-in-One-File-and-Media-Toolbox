@@ -25,6 +25,7 @@ import PreviewPane from "./Preview"
 import "./studio.css"
 
 type Props = DestinationProps & {
+  openOCR: () => void
   id: string
   files: (Info & { selected: boolean })[]
   busy: boolean
@@ -92,6 +93,7 @@ function usePreview(
 }
 
 export default function Studio({
+  openOCR,
   id,
   files,
   busy,
@@ -106,6 +108,11 @@ export default function Studio({
   const file = selected.find((f) => f.path === focus) ?? selected[0]
   return (
     <section className="studio docStudio">
+      {file?.name.toLowerCase().endsWith(".pdf") && (
+        <button className="link" onClick={openOCR}>
+          Scanned PDF? Open Text Recognition
+        </button>
+      )}
       <Workspace
         key={file?.path ?? ""}
         {...{ id, file, busy, selected, submit, destination }}

@@ -29,7 +29,7 @@ impl Views {
             .map(|(_, v)| v)
             .unwrap_or_default()
     }
-    fn store(&self, data: Vec<u8>) -> anyhow::Result<String> {
+    pub fn store(&self, data: Vec<u8>) -> anyhow::Result<String> {
         let mut token = [0u8; 16];
         getrandom::fill(&mut token).map_err(|_| anyhow::anyhow!("Preview ID unavailable"))?;
         let key = format!("{:032x}", u128::from_le_bytes(token));

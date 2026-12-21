@@ -69,3 +69,7 @@ Illustrative 30-day steady state with two complete routine runs and one main pus
 | 4 | 21.18 | 5.88 |
 | 12 | 50.27 | 10.48 |
 | 24 | 93.90 | 17.39 |
+
+### Vision changes
+
+Run the pinned vision builder after changing the native worker, then rebuild the Rust desktop so its embedded engine digests match. Use `cargo test --manifest-path src-tauri/Cargo.toml --locked --test vision` and `pnpm test src/vision/plan.test.ts` for iteration. See [the permanent workloads](../PERFORMANCE.md#phase-6-vision-workloads) for the large tier. Build tools and checked downloads stay outside the repository in Cloud. Optional model fixtures stay out of runtime, media caches and installer uploads. Keep CI's installed self-check on both platforms.

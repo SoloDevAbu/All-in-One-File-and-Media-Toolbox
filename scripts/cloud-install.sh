@@ -21,3 +21,8 @@ export toolbox_lib toolbox_usr
 python3 scripts/cloud_runtime.py media "$base" "$@"
 TOOLBOX_DOWNLOADS="$base/downloads" python3 scripts/pdf-runtime.py
 python3 scripts/build-documents.py
+tools="$base/vision-tools"
+if [[ ! -x "$tools/cmake/data/bin/cmake" || ! -x "$tools/bin/ninja" ]]; then
+  python3 -m pip install --target "$tools" cmake==3.31.10 ninja==1.13.0
+fi
+PATH="$tools/cmake/data/bin:$tools/bin:$PATH" TOOLBOX_DOWNLOADS="$base/downloads" python3 scripts/build-vision.py
