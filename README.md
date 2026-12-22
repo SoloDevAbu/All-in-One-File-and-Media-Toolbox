@@ -1,11 +1,12 @@
 # All-in-One-File-and-Media-Toolbox
 
-A local desktop toolbox for Windows x64 and Apple Silicon. Phase 6 includes offline English OCR, foreground extraction, archive management, bulk renaming, metadata management, file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
+A local desktop toolbox for Windows x64 and Apple Silicon. Phase 7 includes batch workflows, reusable presets, local history, offline English OCR, foreground extraction, archive management, bulk renaming, metadata management, file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
 
 ## Use the desktop app
 
 Drop files, browse for files or add a folder (up to 16,384 regular files, including subfolders in dropped folders and in the file, image and media workspaces). Select the files to process, open a tool and start a batch. Search by tool name, category or format with Ctrl+K or Command+K.
 
+- **[Automation](docs/automation.md)** opens Batch Processing, Workflow Builder and Preset Library. Press Ctrl/Command + Shift + B to filter a selection, configure up to 12 operations and preview compatibility. Ctrl/Command + Shift + Q opens the global queue. A batch can create renamed copies. The separate rename workspace requires confirmation for in-place changes.
 - **[Archive Manager](docs/file-tools.md#archives)** creates ZIP, TAR, TAR.GZ and 7z files, compresses single files with GZIP, browses, tests and extracts into a new folder. Archive Extractor opens directly in extraction mode.
 - **[Bulk File Renamer](docs/file-tools.md#rename)** previews ordered rules, flags conflicts and asks before changing names in place. Undo or recover the last operation here.
 - **[Metadata Manager](docs/file-tools.md#metadata)** inspects tags and exports JSON. Edit or clean supported fields on copies. Metadata Remover opens the privacy controls. Check residual tags before sharing.
@@ -87,7 +88,7 @@ Use static files up to 64 MiB, 36 MP and 16,384 px per side, including intermedi
 
 Use Settings to choose theme, output folder, suffix, overwrite behavior and 1–4 workers. Files default to their source folder with a -processed suffix. Duplicate names get a number. Overwrite is off by default. Turning it on can replace existing files for single jobs. Batch and retried jobs keep both. The queue accepts 16,384 active jobs. The worker setting is a ceiling subject to CPU and memory limits. Wait for a quiet queue before submitting a replacement. Cancel or retry jobs there. Image cancellation takes effect between codec stages.
 
-History keeps the last 50 finished records locally, including paths and results. Clear it from Processing History. Other categories are marked coming soon.
+Processing History migrates the former 50 records into a local, searchable database on first use. Retain 1,000, 10,000 or 100,000 records, disable new entries or clear records independently of processed files. File paths remain private to the local profile. See [review and recovery](docs/automation.md#recovery).
 
 See [performance budgets and benchmarks](PERFORMANCE.md), [Architecture](ARCHITECTURE.md) and [dependency licenses](DEPENDENCIES.md).
 
@@ -122,6 +123,8 @@ python3 scripts/test-workflow.py
 pnpm test
 pnpm build
 pnpm test:e2e
+# Full history tier on POSIX
+FULL_HISTORY=1 pnpm test:e2e tests/batch.spec.ts
 cargo fmt --manifest-path document-worker/Cargo.toml --check
 cargo clippy --manifest-path document-worker/Cargo.toml --locked --all-targets -- -D warnings
 cargo test --locked --manifest-path document-worker/Cargo.toml
@@ -131,6 +134,7 @@ python3 bench/vision.py vision-report.json  # requires Pillow and psutil
 cargo fmt --manifest-path src-tauri/Cargo.toml --all --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets --all-features -- -D warnings
 cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml --test workflow -- --ignored --nocapture
 pnpm tauri build --debug --no-bundle --features native-smoke
 pnpm test:native
 ```
