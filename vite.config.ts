@@ -40,7 +40,7 @@ function desktopAssets(source: string, target: string) {
 }
 
 export default defineConfig({
-  build: { emptyOutDir: true },
+  build: { emptyOutDir: true, rolldownOptions: { input: ["index.html", "panel.html"] } },
   plugins: [
     react(),
     tailwindcss(),

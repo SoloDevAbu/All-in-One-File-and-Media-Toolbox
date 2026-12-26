@@ -14,12 +14,26 @@ pub struct Discovery {
 
 #[derive(Serialize)]
 pub struct Selection {
-    files: Vec<Info>,
-    errors: Vec<String>,
-    more: bool,
+    pub(crate) files: Vec<Info>,
+    pub(crate) errors: Vec<String>,
+    pub(crate) more: bool,
 }
 
 impl Discovery {
+    pub fn granted(&mut self, items: Vec<(PathBuf, PathBuf)>) -> Result<(), String> {
+        self.start(Box::new(items.into_iter().map(|(path, folder)| {
+            let root = path.parent().unwrap_or(&path);
+            let root = if folder.as_os_str().is_empty() {
+                PathBuf::new()
+            } else {
+                root.ancestors()
+                    .nth(folder.components().count())
+                    .unwrap_or(root)
+                    .to_owned()
+            };
+            Ok((path, root))
+        })))
+    }
     pub fn files(&mut self, paths: Vec<PathBuf>) -> Result<(), String> {
         if paths.len() > MAX_BATCH {
             return Err("Select at most 16,384 files at once".into());

@@ -271,6 +271,7 @@ export async function save(p: Preset, remove = false) {
     }
   }
   await done
+  window.dispatchEvent(new Event("presets-changed"))
 }
 export function favorite(name: string, plan: Plan): Preset {
   return {

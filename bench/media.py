@@ -15,6 +15,20 @@ import psutil
 MIB = 1024**2
 
 
+def staging_size(item):
+    # Windows can report ACCESS_DENIED between delete-pending and unlink.
+    # Only a confirmed disappearance counts as zero. Persistent errors fail.
+    for attempt in range(4):
+        try:
+            return item.stat().st_size
+        except FileNotFoundError:
+            return 0
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) != 5 or attempt == 3:
+                raise
+            time.sleep(0.005)
+
+
 def sparse_wave(path, gib):
     # A real RF64 PCM file. Holes read as silence. Exercise seeks beyond 32 bits.
     length = gib * 1024**3
@@ -117,10 +131,7 @@ def run(binary, kind, prepare=None):
                     stage = 0
                     for item in (root.rglob("*") if prepare else root.iterdir()):
                         if not item.name.startswith(("source.", "clip-")):
-                            try:
-                                stage += item.stat().st_size
-                            except FileNotFoundError:
-                                pass
+                            stage += staging_size(item)
                     disk = max(disk, stage)
                 except psutil.NoSuchProcess:
                     pass

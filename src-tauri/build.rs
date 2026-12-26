@@ -42,12 +42,14 @@ fn main() {
     #[cfg(target_os = "macos")]
     {
         println!("cargo:rerun-if-changed=src/pdf/apple.m");
+        println!("cargo:rerun-if-changed=src/desktop/window.m");
         cc::Build::new()
+            .file("src/desktop/window.m")
             .file("src/pdf/apple.m")
             .flag("-fobjc-arc")
             .flag("-fobjc-exceptions")
             .compile("toolbox_pdf");
-        for name in ["Foundation", "CoreGraphics"] {
+        for name in ["Foundation", "CoreGraphics", "AppKit"] {
             println!("cargo:rustc-link-lib=framework={name}");
         }
     }

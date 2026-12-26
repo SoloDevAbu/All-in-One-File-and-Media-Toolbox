@@ -97,7 +97,7 @@ struct State {
     paused: bool,
     renaming: Option<u64>,
     waiting: VecDeque<Pending>,
-    running: HashMap<u64, (Arc<AtomicBool>, bool)>,
+    running: HashMap<u64, (Arc<AtomicBool>, bool, u64)>,
     workers: usize,
     image_limit: usize,
     media: std::collections::HashMap<u64, bool>,
@@ -223,15 +223,25 @@ impl Queue {
         Ok(())
     }
     pub fn cancel_all(&self) {
+        self.cancel_batch(None)
+    }
+    pub fn cancel_batch(&self, batch: Option<u64>) {
         let mut state = self.state.lock().unwrap();
-        for (flag, _) in state.running.values() {
+        for (flag, _, group) in state.running.values() {
+            if batch.is_some_and(|b| b != *group) {
+                continue;
+            }
             flag.store(true, Ordering::Release)
         }
-        for mut item in state.waiting.drain(..) {
+        state.waiting.retain_mut(|item| {
+            if batch.is_some_and(|b| b != item.job.batch) {
+                return true;
+            }
             item.job.status = "Cancelled";
             item.job.for_retry(&item.task);
-            (self.notify)(&item.job)
-        }
+            (self.notify)(&item.job);
+            false
+        });
     }
     pub fn cancel(&self, id: u64) {
         let mut state = self.state.lock().unwrap();
@@ -240,7 +250,7 @@ impl Queue {
             pending.job.status = "Cancelled";
             pending.job.for_retry(&pending.task);
             (self.notify)(&pending.job);
-        } else if let Some((flag, _)) = state.running.get(&id) {
+        } else if let Some((flag, _, _)) = state.running.get(&id) {
             flag.store(true, Ordering::Release);
         }
     }
@@ -372,7 +382,7 @@ impl State {
         );
         if image {
             self.refresh_budget();
-            if self.running.values().filter(|(_, image)| *image).count() >= self.image_limit {
+            if self.running.values().filter(|(_, image, _)| *image).count() >= self.image_limit {
                 return None;
             }
         }
@@ -415,7 +425,8 @@ impl State {
         }
         let pending = self.waiting.pop_front()?;
         let flag = Arc::new(AtomicBool::new(false));
-        self.running.insert(pending.job.id, (flag.clone(), image));
+        self.running
+            .insert(pending.job.id, (flag.clone(), image, pending.job.batch));
         Some((pending, flag))
     }
 }
