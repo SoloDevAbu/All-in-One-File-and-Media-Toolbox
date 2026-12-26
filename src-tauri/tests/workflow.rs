@@ -274,3 +274,37 @@ fn batch_scale() {
         println!("BATCH {n} jobs in {:.3}s", started.elapsed().as_secs_f64());
     }
 }
+
+#[test]
+fn panel_cancellation_leaves_main_jobs_intact() {
+    let (_dir, p) = root();
+    let inputs = [p.join("panel.txt"), p.join("main.txt")];
+    let (tx, rx) = mpsc::channel();
+    let q = Queue::new(move |j| {
+        if matches!(j.status, "Completed" | "Cancelled" | "Failed") {
+            tx.send((j.batch, j.status)).unwrap()
+        }
+    });
+    q.pause(true);
+    for (i, path) in inputs.iter().enumerate() {
+        fs::write(path, "data").unwrap();
+        let tasks = build(
+            &p,
+            std::slice::from_ref(path),
+            json!([{"kind":"checksum","algorithm":"SHA-256"}]),
+        )
+        .unwrap();
+        q.enqueue_batch(tasks, Some(i as u64 + 1)).unwrap();
+    }
+    q.cancel_batch(Some(1));
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+        (1, "Cancelled")
+    );
+    assert!(rx.try_recv().is_err());
+    q.pause(false);
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+        (2, "Completed")
+    );
+}

@@ -12,6 +12,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import {
   ArrowUpRight,
+  PanelsTopLeft,
   ArrowLeft,
   LayoutGrid,
   Layers3,
@@ -44,6 +45,9 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews } from "./previews"
 import { watchIdle } from "./memory"
 
+const loadDesk = () => import("./desktop/controller")
+const loadSettings = () => import("./desktop/Preferences")
+const DesktopPreferences = lazy(loadSettings)
 const loadBatch = () => import("./batch/Studio")
 const Batch = lazy(loadBatch)
 const loadFiles = () => import("./FilesPanel")
@@ -68,6 +72,7 @@ const loadControls = () => import("./Controls")
 if (!desktop) {
   void Promise.all([
     loadFiles(),
+    loadSettings(),
     loadBatch(),
     loadMetadata(),
     loadVision(),
@@ -190,6 +195,69 @@ export default function App() {
     setDrag(false)
   }
   const fail = (e: unknown) => setError(String(e))
+  const desk = useRef<
+    Promise<typeof import("./desktop/controller")> | undefined
+  >(undefined)
+  const theme = useRef(settings.theme)
+  useEffect(() => {
+    theme.current = settings.theme
+    void desk.current?.then((m) => m.changeTheme(settings.theme))
+  }, [settings.theme])
+  const connect = () =>
+    (desk.current ??= loadDesk().then(async (m) => {
+      await m.start(
+        (page) => {
+          if (["batch", "rename", "archiveExtract"].includes(page))
+            setFiles((old) => old.map((f) => ({ ...f, selected: false })))
+          go(page)
+        },
+        fail,
+        theme.current,
+      )
+      return m
+    }))
+  useEffect(() => {
+    if (!desktop) return
+    let live = true
+    const listener = listen<import("./desktop/controller").Message>(
+      "desktop",
+      ({ payload }) => {
+        if (live)
+          void connect()
+            .then((m) => m.dispatch(payload))
+            .catch(fail)
+      },
+    )
+    void listener.then(() => {
+      const stored = localStorage.getItem("desktop.v1")
+      if (!live || !stored) return
+      try {
+        const p = JSON.parse(stored)
+        if (
+          p.enabled ||
+          p.background ||
+          p.minimize ||
+          p.tray ||
+          p.notify ||
+          p.startup ||
+          p.keys?.some(Boolean)
+        )
+          void connect().catch(fail)
+      } catch {
+        fail(
+          "Desktop preferences could not be read. Restore defaults in Settings.",
+        )
+      }
+    })
+    return () => {
+      live = false
+      void listener.then((stop) => stop())
+    }
+  }, [])
+  useEffect(() => {
+    if (desktop && page === "Settings") void connect().catch(fail)
+  }, [page])
+
   useEffect(() => {
     if (folder.current) folder.current.setAttribute("webkitdirectory", "")
     const shortcut = (e: KeyboardEvent) => {
@@ -478,6 +546,19 @@ export default function App() {
             <ShieldCheck />
             100% offline
           </div>
+          {desktop && (
+            <button
+              title="Toggle Drop Zone"
+              aria-label="Toggle Drop Zone"
+              onClick={() =>
+                void connect()
+                  .then((m) => m.dispatch({ key: "toggle" }))
+                  .catch(fail)
+              }
+            >
+              <PanelsTopLeft />
+            </button>
+          )}
           <button
             title={"Theme: " + settings.theme}
             onClick={() =>
@@ -670,7 +751,7 @@ export default function App() {
               <Suspense fallback={null}>
                 <ArchiveStudio
                   key={tool.id}
-                  extract={tool.id === "extract"}
+                  extract={tool.id === "archiveExtract"}
                   files={files}
                   pick={pick}
                   toggle={toggle}
@@ -800,11 +881,16 @@ export default function App() {
                 />
               </Suspense>
             ) : page === "Settings" ? (
-              <Preferences
-                settings={settings}
-                change={change}
-                {...destination}
-              />
+              <>
+                <Preferences
+                  settings={settings}
+                  change={change}
+                  {...destination}
+                />
+                <Suspense fallback={null}>
+                  <DesktopPreferences />
+                </Suspense>
+              </>
             ) : (
               <Suspense fallback={null}>
                 <Jobs
@@ -820,7 +906,9 @@ export default function App() {
                     if (op.tool === "workflow") return
                     if (op.tool === "archive")
                       return go(
-                        op.edit.action === "create" ? "archive" : "extract",
+                        op.edit.action === "create"
+                          ? "archive"
+                          : "archiveExtract",
                       )
                     if (op.tool === "metadata")
                       return go(

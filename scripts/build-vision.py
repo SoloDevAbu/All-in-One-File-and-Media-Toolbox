@@ -30,8 +30,18 @@ def fetch(name, url, expected):
     path = cache / name
     if not path.exists() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
         tmp = path.with_suffix(".part")
-        subprocess.run(["curl", "--proto", "=https", "--proto-redir", "=https", "-fsSL",
-                        "--retry", "2", url, "-o", tmp], check=True)
+        curl = ["curl", "--proto", "=https", "--proto-redir", "=https", "-fsSL",
+                "--retry", "2", "-o", tmp]
+        try:
+            subprocess.run([*curl, url], check=True)
+        except subprocess.CalledProcessError:
+            if not url.startswith(raw):
+                raise
+            # GitHub's raw host can return 503 independently of its contents API.
+            # Only fixed build inputs reach here. Both routes use the same pin.
+            owner, repo, ref, file = url[len(raw):].split("/", 3)
+            api = f"https://api.github.com/repos/{owner}/{repo}/contents/{file}?ref={ref}"
+            subprocess.run([*curl, "-H", "Accept: application/vnd.github.raw+json", api], check=True)
         if hashlib.sha256(tmp.read_bytes()).hexdigest() != expected:
             raise ValueError(f"Untrusted dependency: {name}")
         tmp.replace(path)

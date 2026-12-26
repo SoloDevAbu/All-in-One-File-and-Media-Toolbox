@@ -36,7 +36,7 @@ hash.update(JSON.stringify([
 ]))
 // Include the working sources too, so a dirty checkout cannot silently reuse
 // an earlier build. Vite selects the native font based on the platform.
-for (const path of ["src", "index.html", "package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts", "dist"]) include(path)
+for (const path of ["src", "index.html", "panel.html", "package.json", "pnpm-lock.yaml", "tsconfig.json", "vite.config.ts", "dist"]) include(path)
 for (const dir of ["dist/native", "dist"]) {
   if (!lstatSync(join(dir, "index.html")).isFile()) throw new Error("Missing frontend entry")
 }

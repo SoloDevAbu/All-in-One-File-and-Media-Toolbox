@@ -560,7 +560,7 @@ export const tools = [
     color: "purple",
   },
   {
-    id: "extract",
+    id: "archiveExtract",
     title: "Archive Extractor",
     description: "Browse, verify and extract individual files or folders.",
     category: 5,

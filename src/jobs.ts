@@ -140,6 +140,10 @@ export function clearJobs(past: boolean) {
 }
 
 // One immutable snapshot per job, with a single notification per IPC page.
+let monitor: ((jobs: Job[], more: boolean) => void) | undefined
+export function monitorJobs(callback: typeof monitor) {
+  monitor = callback
+}
 export function applyJobs(jobs: Job[], more: boolean) {
   pending = more
   const completed: Recent[] = []
@@ -172,6 +176,7 @@ export function applyJobs(jobs: Job[], more: boolean) {
     order = order.filter((id) => records.has(id))
   }
   notify()
+  monitor?.(jobs, more)
 }
 
 let draining = false
