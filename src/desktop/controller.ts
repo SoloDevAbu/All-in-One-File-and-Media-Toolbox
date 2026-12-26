@@ -333,6 +333,12 @@ async function action(e: Message) {
     }, 350)
     return
   }
+  if (k === "closed") {
+    clearTimeout(collapse)
+    clearTimeout(move)
+    shown = expanded = drag = false
+    return
+  }
   if (k === "ready") {
     publish()
     return

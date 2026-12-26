@@ -287,7 +287,8 @@ fn execute(app: &AppHandle, request: Command) -> Result<()> {
         }
         Hide => {
             if let Some(w) = app.get_webview_window("panel") {
-                w.destroy()?
+                w.destroy()?;
+                send(app, json!({"key":"closed"}));
             }
         }
         Main => show_main(app),
@@ -393,6 +394,12 @@ fn execute(app: &AppHandle, request: Command) -> Result<()> {
                 } else {
                     r#"document.querySelector('[data-key^="run:"][data-key$=":compress"]').click()"#
                 })?;
+            }
+            "hidden" => {
+                ensure!(
+                    app.get_webview_window("panel").is_none(),
+                    "Panel unexpectedly reopened"
+                );
             }
             "verify" => {
                 ensure!(!ws.queue.busy(), "Pending work");

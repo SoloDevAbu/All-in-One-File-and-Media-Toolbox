@@ -54,7 +54,10 @@
     document.querySelector(".deskSettings").scrollIntoView({ block: "center" })
     await stage("settings")
     for (let i = 0; i < 2; i++) {
+      await tap("hidden")
       window.desktopStage = ""
+      toggle().click()
+      await wait(() => read() === "compact" || read() === "complete", "reopen")
       await desk("display", {
         expanded: false,
         pin: false,
@@ -62,7 +65,6 @@
         width: 320,
         position: [99999, -99999],
       })
-      await wait(() => read() === "compact" || read() === "complete", "reopen")
       await desk("hide")
       await sleep(300)
     }
