@@ -322,6 +322,7 @@ jobs:
             python bench/native.py "$release/media-toolbox$suffix" 10000 performance/large.json
           fi
           python bench/desktop_media.py "$release/media-toolbox$suffix" performance/desktop-media.json
+          python bench/desktop.py "$release/media-toolbox$suffix" performance/desktop.json
           python bench/media.py "$release/examples/media_workload$suffix" performance/media.json "${extra[@]}"
           python bench/pdf.py "$release/examples/pdf_workload$suffix" performance/pdf.json "${extra[@]}" 2>&1 | tee performance/pdf.log || {
             tail -8 performance/pdf.log | sed 's/^/::error::/'

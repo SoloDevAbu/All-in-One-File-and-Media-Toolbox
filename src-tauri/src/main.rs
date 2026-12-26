@@ -11,6 +11,7 @@ use media_toolbox::{
 use rfd::AsyncFileDialog;
 mod assets;
 mod automation;
+mod desktop;
 mod discovery;
 mod file_views;
 mod pdf_bridge;
@@ -725,7 +726,7 @@ fn main() {
         }
         return;
     }
-    let builder = tauri::Builder::default()
+    let builder = desktop::install(tauri::Builder::default())
         .manage(pdf_bridge::Views::default())
         .manage(file_views::Views::default())
         .register_uri_scheme_protocol("pdfview", |context, request| {
@@ -758,7 +759,15 @@ fn main() {
             #[cfg(feature = "native-smoke")]
             let fixture = {
                 let folder = tempfile::tempdir()?;
-                if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
+                if std::env::var_os("TOOLBOX_DESKTOP").is_some() {
+                    let img = image::RgbImage::from_fn(2048, 1536, |x, y| {
+                        image::Rgb([x as u8, y as u8, (x * y) as u8])
+                    });
+                    files::write_png(
+                        &img.into(),
+                        &mut fs::File::create(folder.path().join("sample.png"))?,
+                    )?;
+                } else if std::env::var_os("TOOLBOX_CAPTURE").is_some() {
                     let svg = folder.path().join("afterglow.svg");
                     fs::write(&svg, include_bytes!("../../tests/fixtures/afterglow.svg"))?;
                     files::write_png(
@@ -799,7 +808,7 @@ fn main() {
                 }
                 let wake = buffer.lock().unwrap().push(job);
                 if wake {
-                    let _ = handle.emit("jobs-ready", ());
+                    let _ = handle.emit_to("main", "jobs-ready", ());
                 }
             });
             app.manage(Workspace {
@@ -833,6 +842,9 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if desktop::event(window, event) {
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 window
                     .state::<Workspace>()
@@ -862,7 +874,9 @@ fn main() {
         });
     #[cfg(feature = "native-smoke")]
     let builder = builder
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(desktop::scoped(tauri::generate_handler![
+            desktop::desktop,
+            desktop::panel,
             vision_bridge::vision,
             vision_bridge::vision_paste,
             file_views::rename_preview,
@@ -896,9 +910,23 @@ fn main() {
             document_fixture,
             pdf_fixture,
             finish_smoke
-        ])
+        ]))
         .on_page_load(move |window, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                if let Ok(mode) = std::env::var("TOOLBOX_DESKTOP") {
+                    if window.label() == "panel" {
+                        window.eval(include_str!("../../tests/panel.js")).unwrap();
+                    } else {
+                        if mode == "bench" {
+                            window.eval("window.measureDesktop=true").unwrap();
+                        }
+                        window.eval(include_str!("../../tests/desktop.js")).unwrap();
+                    }
+                    return;
+                }
+                if window.label() != "main" {
+                    return;
+                }
                 if std::env::var_os("TOOLBOX_BENCH").is_some() {
                     println!(
                         "PERF {}",
@@ -921,7 +949,9 @@ fn main() {
             }
         });
     #[cfg(not(feature = "native-smoke"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![
+    let builder = builder.invoke_handler(desktop::scoped(tauri::generate_handler![
+        desktop::desktop,
+        desktop::panel,
         vision_bridge::vision,
         vision_bridge::vision_paste,
         file_views::rename_preview,
@@ -950,8 +980,47 @@ fn main() {
         submit,
         cancel,
         configure
-    ]);
+    ]));
     let mut context = tauri::generate_context!();
     assets::install(&mut context);
-    builder.run(context).expect("Tauri failed");
+    let login = std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--login"));
+    if login {
+        context.config_mut().app.windows[0].visible = false;
+    }
+    let application = builder.build(context).expect("Tauri failed");
+    if login {
+        // Recover a visible surface if the WebView profile was cleared after login was enabled.
+        let app = application.handle().clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            #[cfg(any(windows, target_os = "macos"))]
+            if app.tray_by_id("toolbox").is_some() {
+                return;
+            }
+            if app.get_webview_window("panel").is_none()
+                && app
+                    .get_webview_window("main")
+                    .is_some_and(|w| !w.is_visible().unwrap_or(true))
+            {
+                desktop::show_main(&app)
+            }
+        });
+    }
+    application.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested { api, .. } = &event {
+            if desktop::running(app) {
+                api.prevent_exit();
+                desktop::show_main(app);
+                let _ = app.emit_to("main", "busy", ());
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } = event
+        {
+            desktop::show_main(app)
+        }
+    });
 }

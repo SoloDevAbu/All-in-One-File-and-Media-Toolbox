@@ -147,11 +147,18 @@ pub async fn automation(app: AppHandle, request: Request) -> Result<Value, Strin
 
 // Reveal an existing local item, never run the item or interpret a shell command.
 fn reveal(path: PathBuf, select: bool) -> Result<()> {
-    use std::process::Command;
     files::validate(&path, path.is_dir())?;
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Invalid output location"))?;
+    launch(if select { &path } else { parent }, select)
+}
+pub fn open_folder(path: PathBuf) -> Result<()> {
+    files::validate(&path, true)?;
+    launch(&path, false)
+}
+fn launch(path: &std::path::Path, select: bool) -> Result<()> {
+    use std::process::Command;
     #[cfg(windows)]
     let mut command = {
         let root = std::env::var_os("SystemRoot")
@@ -171,10 +178,16 @@ fn reveal(path: PathBuf, select: bool) -> Result<()> {
         c
     };
     #[cfg(target_os = "linux")]
-    let (mut command, select) = {
+    let mut command = {
         let _ = select;
-        (Command::new("/usr/bin/xdg-open"), false)
+        Command::new("/usr/bin/xdg-open")
     };
-    command.arg(if select { &path } else { parent }).spawn()?;
+    #[cfg(target_os = "linux")]
+    let path = if select {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    };
+    command.arg(path).spawn()?;
     Ok(())
 }

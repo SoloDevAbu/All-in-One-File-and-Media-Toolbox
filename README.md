@@ -1,6 +1,6 @@
 # All-in-One-File-and-Media-Toolbox
 
-A local desktop toolbox for Windows x64 and Apple Silicon. Phase 7 includes batch workflows, reusable presets, local history, offline English OCR, foreground extraction, archive management, bulk renaming, metadata management, file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
+A local desktop toolbox for Windows x64 and Apple Silicon. Phase 8.1 includes an optional desktop Drop Zone, batch workflows, reusable presets, local history, offline English OCR, foreground extraction, archive management, bulk renaming, metadata management, file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
 
 ## Use the desktop app
 
@@ -169,3 +169,15 @@ gh run list --repo SoloDevAbu/All-in-One-File-and-Media-Toolbox
 gh run view RUN_ID --log-failed
 gh run download RUN_ID --dir /tmp/toolbox-results
 ```
+
+## Desktop Drop Zone
+
+On Windows x64 and Apple Silicon, click the panel icon in the header or open **Settings → Desktop integration**. Drag the Drop Zone by its text, pin it above other windows, adjust size and opacity, or press Escape to collapse it. Escape again hides it. Show it again from the main app, the optional tray/menu bar icon or a configured global shortcut.
+
+Drop files or folders to see compatible actions. Choose a suggestion to export copies using your usual output folder, or use **Batch Processing** for custom settings. Archive inspection and in-place renaming open the corresponding studio for review. Star workflow presets in the Preset Library. The panel lists compatible favorites and recent workflows, including multi-step recipes. Presets requiring a separate watermark input need the main workspace. Selecting a favorite before adding files preselects it for review. The tray lists up to 12 favorite presets.
+
+Default actions are per file type. Automatic processing is a separate opt-in for compatible dropped inputs and built-in copy-producing actions only. Browse and saved workflows always require a choice. The panel tracks one submission at a time. Cancel affects its batch only. Use **Queue** for all jobs, retry and recovery. **Output** opens the latest completed output's folder or the configured destination.
+
+Login launch, close/minimize to tray, notifications and global hotkeys start off. Apply changes to register them. Use **Disable all** to free shortcuts. If another application owns a combination, choose a different one. Closing to tray keeps pending jobs alive. Use **Quit Toolbox** after finishing or cancelling work to exit completely. With login enabled the main window stays hidden when a desktop surface is available.
+
+[Compact panel](docs/images/drop-compact.png) · [Image actions](docs/images/drop-actions.png) · [Desktop settings](docs/images/drop-settings.png)

@@ -115,3 +115,7 @@ The Windows worker and ONNX Runtime import the Visual C++ 14 release runtime. CM
 ### Phase 7
 
 No additional runtime library, executable, model or package manager dependency. IndexedDB is provided by the existing system WebView. The implementation uses the current Rust standard library for file locks and existing serde, tempfile, getrandom, fs2, walkdir, Tauri and React dependencies. Desktop preset export uses the existing native file dialog and no-replace persistence.
+
+## Phase 8.1 desktop integrations
+
+Windows and macOS use Tauri's tray-icon 0.27.0, tauri-plugin-single-instance 2.5.5, tauri-plugin-global-shortcut 2.4.1 with global-hotkey 0.8.0, and tauri-plugin-autostart 2.7.0 (MIT or Apache-2.0). auto-launch 0.6.1 is MIT. Preserve their license and copyright notices under the selected terms. AppKit and Win32 supply window opacity. No external runtime, service, API or additional frontend dependency is needed. The lockfile includes the single-instance plugin's Linux D-Bus graph. RustSec marks zvariant, zvariant_derive and zbus_names unmaintained. Neither distribution target pulls these packages into its build. Recheck advisories and the target trees when updating the plugins.

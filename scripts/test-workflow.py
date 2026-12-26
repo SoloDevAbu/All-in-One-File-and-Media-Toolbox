@@ -84,7 +84,7 @@ class WorkflowTests(unittest.TestCase):
 
         for name in ("src", "dist", "dist/native", "node_modules"):
             (self.root / name).mkdir()
-        for name in ("src/main.tsx", "index.html", "dist/index.html", "dist/native/index.html", "package.json",
+        for name in ("src/main.tsx", "panel.html", "index.html", "dist/index.html", "dist/native/index.html", "package.json",
                      "pnpm-lock.yaml", "vite.config.ts", "tsconfig.json"):
             (self.root / name).write_text("initial")
         self.assertNotEqual(run("verify").returncode, 0)
@@ -98,7 +98,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotEqual(run("verify", GITHUB_RUN_ATTEMPT="new").returncode, 0)
         self.assertNotEqual(run("verify", TAURI_ENV_PLATFORM="foreign").returncode, 0)
-        for name in ("src/main.tsx", "dist/index.html", "dist/native/index.html", "pnpm-lock.yaml"):
+        for name in ("src/main.tsx", "panel.html", "dist/index.html", "dist/native/index.html", "pnpm-lock.yaml"):
             (self.root / name).write_text("changed")
             self.assertNotEqual(run("verify").returncode, 0)
             (self.root / name).write_text("initial")

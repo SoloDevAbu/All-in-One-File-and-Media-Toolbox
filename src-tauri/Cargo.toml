@@ -57,7 +57,7 @@ cc = "1"
 libc="0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys= {version="0.61", features= ["Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_Security", "Win32_Foundation", "Win32_System_Threading"] }
+windows-sys= {version="0.61", features= ["Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_Security", "Win32_Foundation", "Win32_System_Threading"] }
 webview2-com = "0.39"
 windows-core = "0.62"
 
@@ -103,3 +103,9 @@ opt-level = 3
 
 [profile.release.package.png]
 opt-level = 2
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tauri = { version = "2", default-features = false, features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-global-shortcut = "=2.4.1"
+tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-single-instance = "=2.5.5"

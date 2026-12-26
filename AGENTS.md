@@ -1,8 +1,10 @@
 # Development
 
-- Preserve all features and the roadmap. Work only on approved scope. Phase 7 adds batch workflows, presets and local history. Next are the floating drop zone and production release (8).
+- Preserve all features and the roadmap. Work only on approved scope. Phase 8.1 adds the optional desktop drop zone. Production release remains separate.
 - Check branch, HEAD, status and relevant diffs against any handoff. Preserve unrelated edits. Use the map in ARCHITECTURE.md and targeted searches of tracked sources. Reuse findings and verified builds. Expand for dependencies, safety or uncertainty. Use testable milestones and the handoff in docs/workflow.md. Avoid duplicate investigations, installs, builds and agents. Revisit this audit only for regressions or major workflow changes.
 - React owns UI and settings. Scope Tauri capabilities and validate paths in Rust. Reuse processing.rs registry, files.rs safeguards, queue.rs scheduling and shared previews, sidecars and adapters. Keep processing offline, credentials and passwords private, IPC small, views virtualized, idle work minimal and memory, workers and streams bounded. Prefer maintained, commercially redistributable libraries. Verify protocols, licenses and notices.
 - In Cloud source scripts/cloud-env.sh from root after README setup. Use frozen pnpm and locked Cargo. Test affected paths and dependents first. At completion run README verification including pnpm test, build, test:e2e, Rust and native checks. Preserve security checks, failure status and independent public CI on Windows x64 and macOS ARM64 including verified installers. Never ship native-smoke.
 - Consult PERFORMANCE.md for affected work. Preserve all budgets and permanent benchmarks. Extend for new tools. Run light and full suites for pipeline changes, compare the whole process tree on matching hosts and disclose misses, fallback and unavailable tests.
 - Keep CI efficient and private-ready without paid infrastructure. Open a detailed feature-branch PR with evidence, limitations and rollback. Verify CI SHA and architecture. Never push main, auto-merge, publish or commit secrets, logs or generated assets.
+
+- Credit @SoloDevAbu in each PR and include the trailer `Co-authored-by: SoloDevAbu <157052083+SoloDevAbu@users.noreply.github.com>` on every commit.
