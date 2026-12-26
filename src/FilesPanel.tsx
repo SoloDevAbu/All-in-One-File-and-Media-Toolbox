@@ -82,6 +82,11 @@ export default function FilesPanel({
       <div className="row fileHead">
         <input
           aria-label="Select all"
+          ref={(input) => {
+            if (input)
+              input.indeterminate =
+                selectedCount > 0 && selectedCount < files.length
+          }}
           type="checkbox"
           checked={files.length === selectedCount}
           onChange={() => toggle()}

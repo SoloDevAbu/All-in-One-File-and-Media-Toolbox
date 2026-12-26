@@ -139,13 +139,14 @@ function publish(progressOnly = false) {
     running: !!batch,
     progress: batch ? Math.floor(batch.sum / batch.count) : -1,
     output: !!output,
-    list: progressOnly
-      ? undefined
-      : list.map(({ id, label, group }) => ({
-          id,
-          label,
-          group: focus === id ? "Selected" : group,
-        })),
+    list:
+      progressOnly || !expanded
+        ? undefined
+        : list.map(({ id, label, group }) => ({
+            id,
+            label,
+            group: focus === id ? "Selected" : group,
+          })),
   }
   void call("update", { snapshot: s }).catch(fail)
 }

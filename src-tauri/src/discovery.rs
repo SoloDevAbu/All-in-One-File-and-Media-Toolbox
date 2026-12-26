@@ -45,6 +45,9 @@ impl Discovery {
         if paths.len() > MAX_BATCH {
             return Err("Too many dropped paths".into());
         }
+        for root in &paths {
+            files::local_path(root).map_err(|e| e.to_string())?;
+        }
         self.start(Box::new(paths.into_iter().flat_map(|root| {
             let parent = root.parent().unwrap_or(&root).to_owned();
             walkdir::WalkDir::new(root)

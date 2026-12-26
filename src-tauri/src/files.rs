@@ -9,10 +9,11 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-pub use crate::portable::{validate, MAX_BATCH};
+pub use crate::portable::{local_path, validate, MAX_BATCH};
 pub const IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 
 pub fn selected(path: &Path, directory: bool) -> Result<PathBuf> {
+    local_path(path)?;
     ensure!(!path.is_symlink(), "Symbolic links are unsupported");
     let canonical = path.canonicalize()?;
     let meta = canonical.metadata()?;

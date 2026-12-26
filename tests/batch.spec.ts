@@ -134,4 +134,33 @@ test("indexed history searches and pages a generated archive", async ({
   console.log("HISTORY", n, searchMs, Date.now() - mark)
   await page.getByRole("button", { name: "Previous", exact: true }).click()
   await expect(page.getByText("item-" + (n - 1) + ".png")).toBeVisible()
+  if (n > 1000) {
+    page.once("dialog", (d) => d.accept())
+    await page.getByLabel("History retention").selectOption("1000")
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            async () =>
+              new Promise<number>((resolve, reject) => {
+                const open = indexedDB.open("toolbox.library")
+                open.onerror = () => reject(open.error)
+                open.onsuccess = () => {
+                  const db = open.result
+                  const count = db
+                    .transaction("history")
+                    .objectStore("history")
+                    .count()
+                  count.onsuccess = () => resolve(count.result)
+                  count.onerror = () => reject(count.error)
+                  db.close()
+                }
+              }),
+          ),
+        { timeout: 30000 },
+      )
+      .toBe(1000)
+    await search.fill("5")
+    await expect(page.locator(".flowHistory article")).toHaveCount(0)
+  }
 })

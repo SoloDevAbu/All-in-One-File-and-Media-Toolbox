@@ -10,7 +10,7 @@ import {
   subscribe,
 } from "./jobs"
 import { watchIdle } from "./memory"
-import { clearPreviews, preview } from "./previews"
+import { clearPreviews, preview, releasePreview } from "./previews"
 import type { Info, Job } from "./model"
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -91,6 +91,17 @@ test("preview generation serializes decodes and drops unmounted and evicted entr
   for (let i = 0; i < 128; i++) await get(file(String(i)))
   expect(await get(first)).toBe("x")
   expect(invoke).toHaveBeenCalledTimes(130)
+  releasePreview(first.path)
+  await get(first)
+  expect(invoke).toHaveBeenCalledTimes(131)
+  vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+  document.dispatchEvent(new Event("visibilitychange"))
+  const queued = get(first)
+  expect(invoke).toHaveBeenCalledTimes(131)
+  vi.restoreAllMocks()
+  document.dispatchEvent(new Event("visibilitychange"))
+  await queued
+  expect(invoke).toHaveBeenCalledTimes(132)
   clearPreviews()
 })
 
@@ -115,10 +126,16 @@ test("idle memory hint is one-shot and defers to playback and queued work", () =
     playing = false
     player.dispatchEvent(new Event("pause"))
     const job: Job = {
-      id: 42, source: "input", status: "Running", progress: 10,
+      id: 42,
+      source: "input",
+      status: "Running",
+      progress: 10,
       options: {
-        operation: { tool: "info" }, directory: null, suffix: "",
-        overwrite: false, report: false,
+        operation: { tool: "info" },
+        directory: null,
+        suffix: "",
+        overwrite: false,
+        report: false,
       },
     }
     applyJobs([job], false)
@@ -141,9 +158,15 @@ test("idle memory hint is one-shot and defers to playback and queued work", () =
 test("inactive thumbnail cache retains recent entries and releases older ones", async () => {
   vi.useFakeTimers()
   try {
-    const read = (info: Info) => new Promise((resolve) => preview(info, resolve))
+    const read = (info: Info) =>
+      new Promise((resolve) => preview(info, resolve))
     const files = Array.from({ length: 20 }, (_, i) => ({
-      path: String(i), name: String(i), format: "png", size: 100, modified: null, image: true,
+      path: String(i),
+      name: String(i),
+      format: "png",
+      size: 100,
+      modified: null,
+      image: true,
     }))
     vi.mocked(invoke).mockResolvedValue("initial")
     for (const file of files) await read(file)

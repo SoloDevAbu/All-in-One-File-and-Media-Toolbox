@@ -24,6 +24,7 @@ export function Canvas({
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [split, setSplit] = useState(50)
   const [draft, setDraft] = useState<Box | null>(null)
+  const pending = useRef<Box | null>(null)
   const drag = useRef<{
     x: number
     y: number
@@ -36,8 +37,10 @@ export function Canvas({
   const [bounds, setBounds] = useState([1, 1])
   useLayoutEffect(() => {
     const target = stage.current!
-    const observer = new ResizeObserver(([entry]) =>
-      setBounds([entry.contentRect.width, entry.contentRect.height]),
+    const observer = new ResizeObserver(
+      ([entry]) =>
+        entry.contentRect.width > 0 &&
+        setBounds([entry.contentRect.width, entry.contentRect.height]),
     )
     observer.observe(target)
     return () => observer.disconnect()
@@ -68,16 +71,16 @@ export function Canvas({
       dy = e.clientY - start.y
     if (start.handle && start.box) {
       const rect = frame.current!.getBoundingClientRect()
-      setDraft(
-        dragCrop(
-          start.box,
-          start.handle,
-          Math.round((dx * w) / rect.width),
-          Math.round((dy * h) / rect.height),
-          view.original,
-          ratio,
-        ),
+      const next = dragCrop(
+        start.box,
+        start.handle,
+        Math.round((dx * w) / rect.width),
+        Math.round((dy * h) / rect.height),
+        view.original,
+        ratio,
       )
+      pending.current = next
+      setDraft(next)
     } else {
       setPan({
         x: clamp(start.origin.x + dx, -dw * scale * 0.8, dw * scale * 0.8),
@@ -86,7 +89,9 @@ export function Canvas({
     }
   }
   function finish(cancel = false) {
-    if (draft && !cancel) commit(draft)
+    // The final move and pointer-up can share a React render frame.
+    if (pending.current && !cancel) commit(pending.current)
+    pending.current = null
     drag.current = null
     setDraft(null)
   }

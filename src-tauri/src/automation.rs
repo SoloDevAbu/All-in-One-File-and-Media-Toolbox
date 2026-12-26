@@ -54,6 +54,7 @@ pub async fn automation(app: AppHandle, request: Request) -> Result<Value, Strin
         };
         return tauri::async_runtime::spawn_blocking(move || -> Result<Value> {
             let path = file.path();
+            files::local_path(path)?;
             ensure!(
                 path.extension()
                     .is_some_and(|s| s.eq_ignore_ascii_case("json")),
@@ -147,6 +148,7 @@ pub async fn automation(app: AppHandle, request: Request) -> Result<Value, Strin
 
 // Reveal an existing local item, never run the item or interpret a shell command.
 fn reveal(path: PathBuf, select: bool) -> Result<()> {
+    files::local_path(&path)?;
     files::validate(&path, path.is_dir())?;
     let parent = path
         .parent()
@@ -174,6 +176,9 @@ fn launch(path: &std::path::Path, select: bool) -> Result<()> {
         let mut c = Command::new("/usr/bin/open");
         if select {
             c.arg("-R");
+        } else {
+            // Target Finder explicitly, including for package directories.
+            c.args(["-b", "com.apple.finder"]);
         }
         c
     };

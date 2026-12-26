@@ -181,3 +181,5 @@ Default actions are per file type. Automatic processing is a separate opt-in for
 Login launch, close/minimize to tray, notifications and global hotkeys start off. Apply changes to register them. Use **Disable all** to free shortcuts. If another application owns a combination, choose a different one. Closing to tray keeps pending jobs alive. Use **Quit Toolbox** after finishing or cancelling work to exit completely. With login enabled the main window stays hidden when a desktop surface is available.
 
 [Compact panel](docs/images/drop-compact.png) · [Image actions](docs/images/drop-actions.png) · [Desktop settings](docs/images/drop-settings.png)
+
+See [release readiness](RELEASE_READINESS.md) for the Phase 8.2 audit and remaining limitations. Press Ctrl+K (⌘K on macOS) to search and Escape to return to your edits. Playback pauses during search. When a job depends on a password or file-specific options, reopen its tool to repeat it. Older saved archive presets never store passwords. Always check encryption before creating a sensitive archive.

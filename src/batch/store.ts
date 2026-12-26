@@ -52,14 +52,28 @@ const tokens = (text: string) =>
         .filter(Boolean),
     ),
   ].slice(0, 24)
-function entry(j: Job, date: number) {
+// Some queue snapshots deliberately omit selections, brush strokes, private
+// fields and passwords. Never reconstruct a different recipe from those.
+export function reusable(job: Job) {
+  const saved = runs.get(job.batch ?? 0)
+  if (saved) return saved
+  switch (job.options.operation.tool) {
+    case "vision":
+    case "pdf":
+    case "archive":
+    case "metadata":
+      return undefined
+    default:
+      return fromTool(job.options)
+  }
+}
+function entry(j: Job, date: number, recipe = reusable(j)) {
   const input = j.output?.input_bytes ?? 0,
     output = j.output?.output_bytes ?? 0
   const tool = j.options.operation.tool
   const source = j.source
   const path = j.output?.path ?? undefined
   const batch = j.batch ?? date
-  const recipe = runs.get(batch) ?? fromTool(j.options)
   const label = recipe
     ? recipe.steps.map((s) => titles[s.kind]).join(" → ")
     : tool
@@ -146,33 +160,59 @@ export async function record(jobs: Job[]) {
   const terminal = jobs.filter((j) => !active(j))
   if (!limit || (jobs.length && !terminal.length)) return
   const db = await database()
-  const rows = terminal.map((j) => entry(j, Date.now()))
+  // Ordinary submissions share a single immutable recipe. Resolve checksum
+  // and information options only once per batch per page.
+  const recipes = new Map<number, Plan>()
+  const now = Date.now()
+  const rows = terminal.map((job) => {
+    if (!job.batch) return entry(job, now)
+    const recipe = recipes.get(job.batch) ?? reusable(job)
+    if (recipe) recipes.set(job.batch, recipe)
+    return entry(job, now, recipe)
+  })
   const tx = db.transaction(["history", "plans"], "readwrite")
   const done = committed(tx)
   const store = tx.objectStore("history")
   const written = new Set<number>()
+  let last: IDBRequest<IDBValidKey> | undefined
   for (const { slot, recipe } of rows) {
-    store.add(slot)
+    last = store.add(slot)
     if (recipe && !written.has(slot.batch)) {
       tx.objectStore("plans").put(recipe, slot.batch)
       written.add(slot.batch)
     }
   }
-  const count = store.count()
-  count.onsuccess = () => {
-    let excess = count.result - limit
-    if (excess <= 0) return
-    const batches = new Set<number>()
-    const cursor = store.openCursor()
-    cursor.onsuccess = () => {
-      const c = cursor.result
-      if (c && excess-- > 0) {
-        batches.add(c.value.batch)
-        c.delete()
-        c.continue()
-      } else for (const b of batches) removePlan(tx, b)
+  // A normal page cannot exceed the limit while its largest generated ID
+  // fits. Once above it (or on an explicit trim), handle gaps after deletes.
+  function trim() {
+    const count = store.count()
+    count.onsuccess = () => {
+      let excess = count.result - limit
+      if (excess <= 0) return
+      function evict() {
+        const oldest = store.getAll(undefined, Math.min(256, excess))
+        oldest.onsuccess = () => {
+          const rows: Entry[] = oldest.result
+          if (!rows.length) {
+            tx.abort()
+            return
+          }
+          const batches = new Set<number>()
+          for (const row of rows) batches.add(row.batch)
+          store.delete(IDBKeyRange.upperBound(rows[rows.length - 1].id))
+          excess -= rows.length
+          for (const batch of batches) removePlan(tx, batch)
+          if (excess > 0) evict()
+        }
+      }
+      evict()
     }
   }
+  if (!last) trim()
+  else
+    last.onsuccess = () => {
+      if (Number(last.result) > limit) trim()
+    }
   await done
   window.dispatchEvent(new Event("history-written"))
 }
@@ -195,7 +235,10 @@ export type Query = {
   oldest: boolean
   after?: number
 }
-export async function readPage({ q, status, batch, oldest, after }: Query) {
+export async function readPage(
+  { q, status, batch, oldest, after }: Query,
+  signal?: AbortSignal,
+) {
   const db = await database()
   const words = tokens(q)
   const tx = db.transaction(["history", "plans"])
@@ -204,8 +247,8 @@ export async function readPage({ q, status, batch, oldest, after }: Query) {
   // Exact token index lookup for search. Use increasing or decreasing primary
   // keys for all other views so advancing pages never loads skipped values.
   const match = words[0]
-  const index = batch ? "batch" : status ? "status" : match ? "search" : ""
-  const key = batch || status || match
+  const index = batch ? "batch" : match ? "search" : status ? "status" : ""
+  const key = batch || match || status
   const range = index
     ? IDBKeyRange.only(key)
     : after
@@ -221,7 +264,7 @@ export async function readPage({ q, status, batch, oldest, after }: Query) {
   const done = committed(tx)
   cursor.onsuccess = () => {
     const c = cursor.result
-    if (!c) return
+    if (!c || signal?.aborted) return
     if (
       index &&
       after &&

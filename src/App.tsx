@@ -42,7 +42,7 @@ import {
 } from "./model"
 import { Preferences, DropZone } from "./Workspace"
 import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
-import { clearPreviews } from "./previews"
+import { clearPreviews, releasePreview } from "./previews"
 import { watchIdle } from "./memory"
 
 const loadDesk = () => import("./desktop/controller")
@@ -264,6 +264,7 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
         search.current?.focus()
+        search.current?.select()
       }
       if (
         (e.ctrlKey || e.metaKey) &&
@@ -340,7 +341,7 @@ export default function App() {
       generation.current++
       setDiscovering(false)
       clearPreviews()
-    }
+    } else releasePreview(path)
     setFiles((old) => (path ? old.filter((f) => f.path !== path) : []))
     if (desktop) invoke("release_inputs", { path: path ?? null }).catch(fail)
   }
@@ -414,11 +415,7 @@ export default function App() {
       </button>
     )
   }
-  const title = searching
-    ? "Search results"
-    : isCategory
-      ? categories[page].name
-      : (tool?.title ?? page)
+  const title = isCategory ? categories[page].name : (tool?.title ?? page)
   const toggle = (path?: string) =>
     setFiles(
       files.map((f) =>
@@ -454,9 +451,16 @@ export default function App() {
     [available, go, searching, isHome, isCategory],
   )
 
-  const editing =
-    !searching && tool && (tool.category !== 6 || tool.id === "rename")
+  const editing = tool && (tool.category !== 6 || tool.id === "rename")
   const historyPage = page === "Processing History"
+  useEffect(() => {
+    if (searching) {
+      main.current?.scrollTo?.(0, 0)
+      document
+        .querySelectorAll("main audio, main video")
+        .forEach((el) => (el as HTMLMediaElement).pause())
+    }
+  }, [searching])
   return (
     <div
       className={
@@ -502,8 +506,18 @@ export default function App() {
               )}
             </div>
           )}
+          {!collapsed &&
+            filter &&
+            !categories.some((c) =>
+              c.name.toLowerCase().includes(filter.trim().toLowerCase()),
+            ) && (
+              <p className="noCategories" role="status">
+                No matching categories
+              </p>
+            )}
           {categories.map(({ name, icon }, i) =>
-            collapsed || name.toLowerCase().includes(filter.toLowerCase())
+            collapsed ||
+            name.toLowerCase().includes(filter.trim().toLowerCase())
               ? nav(i, name, icon)
               : null,
           )}
@@ -516,6 +530,7 @@ export default function App() {
       <div className="body">
         <header>
           <button
+            aria-expanded={!collapsed}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={() => setCollapsed(!collapsed)}
           >
@@ -528,14 +543,23 @@ export default function App() {
               aria-label="Search all tools"
               placeholder="Search all tools..."
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                main.current?.scrollTo?.(0, 0)
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && searching && available.length)
                   go(available[0].id)
               }}
             />
             {query ? (
-              <button title="Clear search" onClick={() => setQuery("")}>
+              <button
+                title="Clear search"
+                onClick={() => {
+                  setQuery("")
+                  search.current?.focus()
+                }}
+              >
                 <X />
               </button>
             ) : (
@@ -572,9 +596,38 @@ export default function App() {
           </button>
         </header>
         <main ref={main}>
+          {searching && (
+            <section className="content" aria-label="Tool search">
+              <div className="row heading">
+                <h1>Search results</h1>
+                <small role="status">
+                  {available.length} {available.length === 1 ? "tool" : "tools"}
+                </small>
+              </div>
+              {available.length ? (
+                toolCards
+              ) : (
+                <div className="empty searchEmpty">
+                  <Search aria-hidden />
+                  <h2>No matching tools</h2>
+                  <p>Try a format like PDF or an action like compress.</p>
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      setQuery("")
+                      search.current?.focus()
+                    }}
+                  >
+                    Clear search
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
           <div
             className={editing ? "content editing" : "content"}
-            key={searching ? "search" : page}
+            key={page}
+            hidden={searching}
           >
             <div className="row heading">
               {!searching && tool && (
@@ -627,38 +680,40 @@ export default function App() {
               ) : (
                 <DropZone pick={pick} compact={!!tool} />
               ))}
-            {searching || isHome || isCategory ? (
-              <>
-                {available.length > 0 && (
-                  <>
-                    <h2>
-                      {files.length ? "Choose a tool" : "Available tools"}
-                    </h2>
-                    {toolCards}
-                  </>
-                )}
-                {later.length > 0 && (
-                  <>
-                    <h2>Coming soon</h2>
-                    <div className="cards">
-                      {later.map((t) => (
-                        <div key={t.title} className="soon">
-                          <div className={"tile " + t.color}>
-                            <t.icon />
+            {isHome || isCategory ? (
+              !searching && (
+                <>
+                  {available.length > 0 && (
+                    <>
+                      <h2>
+                        {files.length ? "Choose a tool" : "Available tools"}
+                      </h2>
+                      {toolCards}
+                    </>
+                  )}
+                  {later.length > 0 && (
+                    <>
+                      <h2>Coming soon</h2>
+                      <div className="cards">
+                        {later.map((t) => (
+                          <div key={t.title} className="soon">
+                            <div className={"tile " + t.color}>
+                              <t.icon />
+                            </div>
+                            <strong>{t.title}</strong>
+                            <Clock3 className="push" />
                           </div>
-                          <strong>{t.title}</strong>
-                          <Clock3 className="push" />
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {!available.length && !later.length && (
-                  <p className="empty">
-                    No matching tools. Try a different name or category.
-                  </p>
-                )}
-              </>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {!available.length && !later.length && (
+                    <p className="empty">
+                      No matching tools. Try a different name or category.
+                    </p>
+                  )}
+                </>
+              )
             ) : tool?.category === 10 || historyPage ? (
               <Suspense fallback={null}>
                 <Batch

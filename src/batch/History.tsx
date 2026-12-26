@@ -35,23 +35,37 @@ export default function History({
     turn([])
   }
   useEffect(() => {
-    window.addEventListener("history-written", reload)
-    return () => window.removeEventListener("history-written", reload)
+    let timer: number | undefined
+    const schedule = () => {
+      timer ??= window.setTimeout(() => {
+        timer = undefined
+        reload()
+      }, 250)
+    }
+    window.addEventListener("history-written", schedule)
+    return () => {
+      window.removeEventListener("history-written", schedule)
+      clearTimeout(timer)
+    }
   }, [])
   useEffect(() => {
-    let live = true
+    const controller = new AbortController()
     const t = setTimeout(
       () => {
-        readPage({ ...query, after: stack.at(-1) })
+        readPage({ ...query, after: stack.at(-1) }, controller.signal)
           .then((r) => {
-            if (live) set(r)
+            if (!controller.signal.aborted) {
+              if (!r.rows.length && stack.length)
+                turn((old) => old.slice(0, -1))
+              else set(r)
+            }
           })
           .catch(fail)
       },
       query.q ? 45 : 0,
     )
     return () => {
-      live = false
+      controller.abort()
       clearTimeout(t)
     }
   }, [query, stack, n])
@@ -134,8 +148,11 @@ export default function History({
         </button>
       )}
       <small>
-        Stored on this device. Search uses complete words and file extensions.
-        Reuse always requires selected inputs.
+        {limit
+          ? "History includes local file paths."
+          : "New history is off. Previous records remain until cleared."}{" "}
+        Search uses complete words and file extensions. Reuse always requires
+        selected inputs.
       </small>
       {note && <p role="status">{note}</p>}
       <div className="flowHistory">
@@ -225,6 +242,12 @@ export default function History({
                 </>
               )}
             </div>
+            {!r.recipe && (
+              <small>
+                To repeat, open the tool and reselect private or file-specific
+                options.
+              </small>
+            )}
             {r.recipe && (
               <details>
                 <summary>Processing settings</summary>
