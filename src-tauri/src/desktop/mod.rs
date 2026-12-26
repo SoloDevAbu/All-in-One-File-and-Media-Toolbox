@@ -21,6 +21,9 @@ pub struct Desktop {
     background: AtomicBool,
     minimize: AtomicBool,
     busy: AtomicBool,
+    // A cancellation can arrive during preflight, before Queue knows this tag.
+    cancelled: AtomicU64,
+    submitting: Mutex<()>,
     #[cfg(any(windows, target_os = "macos"))]
     keys: Mutex<[String; 4]>,
 }
@@ -304,7 +307,11 @@ fn execute(app: &AppHandle, request: Command) -> Result<()> {
                 app.emit_to("main", "busy", ())?
             }
         }
-        Cancel { batch } => ws.queue.cancel_batch(Some(batch)),
+        Cancel { batch } => {
+            d.cancelled.store(batch, Ordering::Release);
+            let _guard = d.submitting.lock().unwrap();
+            ws.queue.cancel_batch(Some(batch))
+        }
         Folder => {
             let dir = ws
                 .directory
@@ -352,6 +359,16 @@ fn execute(app: &AppHandle, request: Command) -> Result<()> {
                 "",
                 None,
             )?;
+            let _guard = d.submitting.lock().unwrap();
+            if d.cancelled.load(Ordering::Acquire) == batch {
+                // The request was deliberately abandoned. Retire its checkpoint.
+                if let media_toolbox::processing::Operation::Workflow { ticket } =
+                    &tasks[0].options.operation
+                {
+                    ticket.accepted();
+                }
+                anyhow::bail!("Cancelled before processing");
+            }
             ws.queue.enqueue_batch(tasks, Some(batch))?;
         }
         #[cfg(feature = "native-smoke")]
@@ -528,7 +545,9 @@ fn display(
             .resizable(cfg!(target_os = "linux"))
             .skip_taskbar(true)
             .inner_size(width as f64, 84.)
-            .visible(false)
+            // Tao honors the non-activating flag at creation. A later show()
+            // would instead make the window key on macOS and activate it on Windows.
+            .visible(cfg!(any(windows, target_os = "macos")))
             .focused(false)
             .build()?,
     };
@@ -537,6 +556,7 @@ fn display(
     panel.set_size(PhysicalSize::new(w, h))?;
     #[cfg(any(windows, target_os = "macos"))]
     shell::opacity(&panel, opacity)?;
+    #[cfg(not(any(windows, target_os = "macos")))]
     if !panel.is_visible()? {
         panel.show()?;
     }

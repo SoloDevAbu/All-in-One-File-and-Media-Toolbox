@@ -229,7 +229,25 @@ export default function App() {
       },
     )
     void listener.then(() => {
-      if (live && localStorage.getItem("desktop.v1")) void connect().catch(fail)
+      const stored = localStorage.getItem("desktop.v1")
+      if (!live || !stored) return
+      try {
+        const p = JSON.parse(stored)
+        if (
+          p.enabled ||
+          p.background ||
+          p.minimize ||
+          p.tray ||
+          p.notify ||
+          p.startup ||
+          p.keys?.some(Boolean)
+        )
+          void connect().catch(fail)
+      } catch {
+        fail(
+          "Desktop preferences could not be read. Restore defaults in Settings.",
+        )
+      }
     })
     return () => {
       live = false

@@ -757,6 +757,8 @@ fn main() {
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .flatten();
             #[cfg(feature = "native-smoke")]
+            let directory = directory.filter(|_| std::env::var_os("TOOLBOX_DESKTOP").is_none());
+            #[cfg(feature = "native-smoke")]
             let fixture = {
                 let folder = tempfile::tempdir()?;
                 if std::env::var_os("TOOLBOX_DESKTOP").is_some() {

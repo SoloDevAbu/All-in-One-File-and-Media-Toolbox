@@ -175,7 +175,7 @@ export const shortcutDefaults = [
   "CommandOrControl+Shift+M",
   "CommandOrControl+Shift+D",
   "CommandOrControl+Shift+J",
-  "CommandOrControl+Shift+Q",
+  "CommandOrControl+Alt+K",
 ]
 export const initial = {
   enabled: false,
@@ -196,7 +196,7 @@ export const initial = {
 }
 export type Preferences = typeof initial
 export function automatic(p: Preferences, drop: Drop) {
-  if (!drop.automatic || !p.automatic) return
+  if (drop.automatic !== true || p.automatic !== true) return
   return choices(drop, [], p.stars).find(
     (x) => x.id === p.defaults[classify(drop)],
   )
