@@ -4,7 +4,7 @@
 use super::*;
 use std::{
     fs::{self, File},
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     sync::Mutex,
 };
 
@@ -67,7 +67,7 @@ fn open(config: &Path, id: &str) -> Result<(PathBuf, File)> {
     let manifest = root(config).join(id);
     let log = manifest.with_extension("claims");
     ensure!(!log.is_symlink(), "Invalid checkpoint");
-    let file = File::options().read(true).append(true).open(log)?;
+    let file = File::options().read(true).write(true).open(log)?;
     file.try_lock().context("This batch is active")?;
     Ok((manifest, file))
 }
@@ -198,7 +198,7 @@ impl Journal {
         let log = File::options()
             .create_new(true)
             .read(true)
-            .append(true)
+            .write(true)
             .open(manifest.with_extension("claims"))?;
         log.try_lock()?;
         staged.persist_noclobber(&manifest)?;
@@ -212,6 +212,9 @@ impl Journal {
     }
     pub fn claim(&self, number: usize) -> Result<()> {
         let mut log = self.log.lock().unwrap();
+        // FlushFileBuffers needs write access on Windows. Seek under the
+        // journal lock so a recovered log always retains earlier claims.
+        log.seek(SeekFrom::End(0))?;
         log.write_all(&(number as u32).to_le_bytes())?;
         log.sync_data()?;
         Ok(())

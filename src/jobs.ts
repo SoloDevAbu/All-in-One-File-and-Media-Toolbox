@@ -184,24 +184,33 @@ export async function drainJobs() {
   try {
     do {
       requested = false
+      const start = performance.now()
       const page = await invoke<{ jobs: Job[]; more: boolean }>("read_jobs")
       applyJobs(page.jobs, page.more)
-      if (page.jobs.some((j) => !active(j))) {
-        try {
-          await (await import("./batch/store")).record(page.jobs)
-          if (storageError) {
-            storageError = false
-            notify()
-          }
-        } catch {
-          storageError = true
-          notify()
-        }
-      }
-      if (page.more || requested)
-        await new Promise((resolve) => setTimeout(resolve, 24))
+      // Overlap the frame budget with persistence. One transaction and one
+      // IPC page at most, even if IndexedDB stalls or the queue stays busy.
+      const delay = 24 - (performance.now() - start)
+      await Promise.all([
+        page.jobs.some((j) => !active(j)) && persist(page.jobs),
+        (page.more || requested) &&
+          delay > 0 &&
+          new Promise((resolve) => setTimeout(resolve, delay)),
+      ])
     } while (pending || requested)
   } finally {
     draining = false
+  }
+}
+
+async function persist(jobs: Job[]) {
+  let failed = false
+  try {
+    await (await import("./batch/store")).record(jobs)
+  } catch {
+    failed = true
+  }
+  if (storageError !== failed) {
+    storageError = failed
+    notify()
   }
 }

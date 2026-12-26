@@ -195,7 +195,7 @@ pub fn compress(
     }
     bail!("Target size cannot be reached. Smallest trial was {} KiB. Reduce dimensions or increase the target.",smallest.div_ceil(1024))
 }
-pub fn preview_encoded(img: &RgbaImage, edit: &Recipe) -> Result<Vec<u8>> {
+pub fn preview_encoded(img: &mut RgbaImage, edit: &Recipe) -> Result<Vec<u8>> {
     if !edit.lossy() {
         return png(img);
     }

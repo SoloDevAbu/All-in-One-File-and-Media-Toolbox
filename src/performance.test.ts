@@ -158,3 +158,44 @@ test("inactive thumbnail cache retains recent entries and releases older ones", 
     vi.useRealTimers()
   }
 })
+
+test("queue keeps at most one history write in flight and recovers after a failed write", async () => {
+  const { drainJobs, jobError } = await import("./jobs")
+  const store = await import("./batch/store")
+  let release!: () => void
+  const write = vi
+    .spyOn(store, "record")
+    .mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        release = resolve
+      }),
+    )
+    .mockRejectedValueOnce(Error("quota exceeded"))
+    .mockResolvedValue(undefined)
+  const job = {
+    status: "Completed",
+    source: "x",
+    options: { operation: { tool: "info" } },
+  }
+  const read = vi.mocked(invoke).mockClear()
+  for (const id of [1, 2, 3])
+    read.mockResolvedValueOnce({ jobs: [{ ...job, id }], more: id === 1 })
+  try {
+    const pending = drainJobs()
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1))
+    await drainJobs()
+    expect(read).toHaveBeenCalledTimes(1)
+    release()
+    await pending
+    expect(jobError()).toBe(true)
+    expect(jobLength()).toBe(2)
+    await drainJobs()
+    expect(jobError()).toBe(false)
+    expect(jobLength()).toBe(3)
+  } finally {
+    release()
+    write.mockRestore()
+    clearJobs(false)
+    clearJobs(true)
+  }
+})

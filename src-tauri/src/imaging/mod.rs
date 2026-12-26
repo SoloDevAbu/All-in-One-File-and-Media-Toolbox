@@ -316,10 +316,10 @@ impl PreviewCache {
         }
         ctx.step(45)?;
         let proxy = self.0.as_ref().context("Preview unavailable")?;
-        let (pixels, result) =
+        let (mut pixels, result) =
             geometry::transform(proxy.pixels.clone(), proxy.original, edit, true)?;
         ctx.step(60)?;
-        let after = uri(&encode::preview_encoded(&pixels, edit)?);
+        let after = uri(&encode::preview_encoded(&mut pixels, edit)?);
         ctx.step(99)?;
         Ok(Preview {
             before: proxy.url.clone(),

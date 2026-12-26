@@ -52,13 +52,13 @@ impl Stage {
             );
             fs::remove_dir_all(&path)?;
         }
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+            fs::DirBuilder::new().mode(0o700).create(&path)?;
         }
-        builder.create(&path)?;
+        #[cfg(not(unix))]
+        fs::create_dir(&path)?;
         let stage = Self(path);
         fs::File::create_new(marker)?.write_all(id.as_bytes())?;
         Ok(stage)
