@@ -1,3 +1,4 @@
+import SaveSettings from "../batch/SaveSettings"
 import { useEffect, useState, useReducer, useRef } from "react"
 import { invoke, convertFileSrc } from "@tauri-apps/api/core"
 import { ScanText, WandSparkles, ArrowRight, Copy } from "lucide-react"
@@ -470,6 +471,7 @@ function Workspace(
             </small>
           )}
           <Destination {...p} />
+          <SaveSettings operation={{ tool: "vision", edit: recipe }} />
           <Button
             disabled={!ready}
             className="ft-action"

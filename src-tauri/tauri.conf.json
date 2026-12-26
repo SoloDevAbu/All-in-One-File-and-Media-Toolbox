@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.solodevabu.toolbox",
   "build": {
+    "removeUnusedCommands": true,
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:3000",
     "beforeBuildCommand": "pnpm build",

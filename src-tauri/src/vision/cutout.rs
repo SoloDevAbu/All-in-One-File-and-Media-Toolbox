@@ -54,7 +54,9 @@ pub fn render(
     } else {
         let mut img = decode(path)?.into_rgba8();
         ctx.step(10)?;
-        let small = white(DynamicImage::ImageRgba8(resample(&img, 320, 320, false)?));
+        let small = white(DynamicImage::ImageRgba8(resample(
+            &mut img, 320, 320, false,
+        )?));
         let bytes = session::infer(edit, slot, small, ctx)?;
         if let Some(proxy) = preview {
             img = DynamicImage::ImageRgba8(img)
@@ -97,14 +99,14 @@ pub fn render(
         "blur" => {
             let proxy = imageops::thumbnail(&dst, w.min(640), h.min(640));
             Some(resample(
-                &imageops::fast_blur(&proxy, edit.blur.max(1) as f32),
+                &mut imageops::fast_blur(&proxy, edit.blur.max(1) as f32),
                 w,
                 h,
                 false,
             )?)
         }
         "image" => Some(resample(
-            &decode(
+            &mut decode(
                 edit.backdrop
                     .as_ref()
                     .context("Select a background image")?,

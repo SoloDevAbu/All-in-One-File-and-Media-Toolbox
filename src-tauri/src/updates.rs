@@ -85,6 +85,8 @@ mod tests {
         for id in 1..=10000 {
             let mut job = Job {
                 id,
+                batch: 1,
+                duration: 0,
                 source: "source".into(),
                 options: Options {
                     operation: Operation::Info,

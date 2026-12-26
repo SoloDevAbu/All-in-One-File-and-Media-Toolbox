@@ -29,6 +29,10 @@ export type Info = {
 export type Selection = { files: Info[]; errors: string[] }
 export type Options = {
   operation:
+    | {
+        tool: "workflow"
+        ticket: { index: number; steps: number; group: string }
+      }
     | { tool: "vision"; edit: import("./vision/plan").Edit }
     | { tool: "rename" }
     | { tool: "metadata"; edit: import("./filetools/Metadata").MetadataEdit }
@@ -47,6 +51,8 @@ export type Options = {
 }
 export type Job = {
   id: number
+  batch?: number
+  duration?: number
   source: string
   options: Options
   progress: number

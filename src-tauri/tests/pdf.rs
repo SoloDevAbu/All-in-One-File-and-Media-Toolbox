@@ -355,3 +355,22 @@ fn extract_order_and_size_trial() {
         assert!(text.find("Toolbox / 4").unwrap() < text.find("Toolbox / 1").unwrap());
     }
 }
+
+#[test]
+fn preview_tracks_page_coordinates_at_both_thumbnail_and_ocr_sizes() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().canonicalize()?.join("registration.pdf");
+    pdf::fixture(&path, 1)?;
+    for edge in [396, 1200] {
+        let image = image::load_from_memory(&pdf::render(&path, "", 1, edge)?)?.to_rgb8();
+        // Center of the purple square at (61.5, 720.5) on the 612 x 792 page.
+        let [r, g, b] = image
+            .get_pixel(image.width() * 123 / 1224, image.height() * 143 / 1584)
+            .0;
+        assert!(
+            b > 160 && r < 135 && g < 135,
+            "registration at {edge}: {r} {g} {b}"
+        );
+    }
+    Ok(())
+}

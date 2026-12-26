@@ -43,8 +43,12 @@ fn recognize(
         };
         let scale = |side: u32| ((side * target + edge / 2) / edge).max(1);
         let (w, h) = (scale(frame.width()), scale(frame.height()));
-        frame =
-            DynamicImage::ImageRgba8(crate::imaging::resample(&frame.into_rgba8(), w, h, false)?);
+        frame = DynamicImage::ImageRgba8(crate::imaging::resample(
+            &mut frame.into_rgba8(),
+            w,
+            h,
+            false,
+        )?);
     }
     let (w, h) = (frame.width() as f32, frame.height() as f32);
     let bytes = session::infer(edit, slot, white(frame), ctx)?;

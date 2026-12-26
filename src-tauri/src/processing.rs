@@ -34,6 +34,10 @@ pub enum Format {
 #[derive(Deserialize, Serialize, Debug, Clone)]
 #[serde(tag = "tool", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Operation {
+    #[serde(skip_deserializing)]
+    Workflow {
+        ticket: crate::workflow::Ticket,
+    },
     Vision {
         edit: Box<crate::vision::Edit>,
     },
@@ -172,8 +176,9 @@ pub trait Processor: Sync {
 struct Information;
 // The task owns the recipe for the entire run. Borrow even large grouped
 // operations so dispatch doesn't copy file lists, page maps or credentials.
-pub fn registry(operation: &Operation) -> &dyn Processor {
-    match operation {
+pub fn registry(operation: &Operation) -> Result<&dyn Processor> {
+    Ok(match operation {
+        Operation::Workflow { .. } => bail!("A workflow requires an authorized task"),
         Operation::Vision { edit } => edit.as_ref(),
         Operation::Metadata { edit } => edit.as_ref(),
         Operation::Rename { edit } => edit.as_ref(),
@@ -185,7 +190,7 @@ pub fn registry(operation: &Operation) -> &dyn Processor {
         Operation::Info => &Information,
         Operation::Checksum { algorithm } => algorithm,
         Operation::Convert { format } => format,
-    }
+    })
 }
 impl Processor for Information {
     fn run(&self, path: &Path, ctx: &JobContext, _: Option<&mut NamedTempFile>) -> Result<String> {
@@ -321,8 +326,11 @@ fn publish(task: &Task, dir: &Path, ext: &str, mut stage: NamedTempFile) -> Resu
 
 pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
     ctx.step(1)?;
+    if let Operation::Workflow { ticket } = &task.options.operation {
+        return ticket.process(task, ctx);
+    }
     if matches!(task.options.operation, Operation::Rename { .. }) {
-        let value = registry(&task.options.operation).run(&task.source, ctx, None)?;
+        let value = registry(&task.options.operation)?.run(&task.source, ctx, None)?;
         return Ok(Output {
             value,
             ..Default::default()
@@ -352,7 +360,7 @@ pub fn process(task: &Task, ctx: &JobContext) -> Result<Output> {
             return crate::media::split(task, edit, ctx);
         }
     }
-    let tool = registry(&task.options.operation);
+    let tool = registry(&task.options.operation)?;
     let extension = match &task.options.operation {
         Operation::Metadata { edit } if edit.action != "json" => {
             crate::metadata::extension(&task.source)

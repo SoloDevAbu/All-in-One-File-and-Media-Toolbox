@@ -1,3 +1,4 @@
+import SaveSettings from "./batch/SaveSettings"
 import { useState } from "react"
 import { ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -46,6 +47,13 @@ export default function Controls({
         />
         Save a {tool === "info" ? "JSON" : "text"} report per file
       </label>
+      <SaveSettings
+        operation={
+          tool === "info"
+            ? { tool: "info" }
+            : { tool: "checksum", algorithm: value }
+        }
+      />
       {report && (
         <>
           <Destination {...props} />

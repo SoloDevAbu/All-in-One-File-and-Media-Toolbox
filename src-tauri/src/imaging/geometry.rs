@@ -1,22 +1,25 @@
 use super::{bounds, Mode, Recipe, Resize};
 use anyhow::{ensure, Context, Result};
 use fast_image_resize::{
-    images::{Image, ImageRef},
-    FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
+    images::TypedImage, pixels::U8x4, FilterType, ResizeAlg, ResizeOptions, Resizer,
 };
 use image::{imageops, Rgba, RgbaImage};
 use resvg::tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
 
-pub fn resample(pixels: &RgbaImage, w: u32, h: u32, fill: bool) -> Result<RgbaImage> {
+pub fn resample(pixels: &mut RgbaImage, w: u32, h: u32, fill: bool) -> Result<RgbaImage> {
     bounds(w, h)?;
-    let source = ImageRef::new(pixels.width(), pixels.height(), pixels, PixelType::U8x4)?;
-    let mut output = Image::new(w, h, PixelType::U8x4);
+    // Match the library's own premultiplied scratch view. This shares the
+    // same SIMD kernels across all three views without copying input pixels.
+    // The resizer borrows the source read-only.
+    let source = TypedImage::<U8x4>::from_buffer(pixels.width(), pixels.height(), pixels.as_mut())?;
+    let mut result = RgbaImage::new(w, h);
+    let mut output = TypedImage::<U8x4>::from_buffer(w, h, result.as_mut())?;
     let mut options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
     if fill {
         options = options.fit_into_destination(None)
     }
-    Resizer::new().resize(&source, &mut output, &options)?;
-    RgbaImage::from_raw(w, h, output.into_vec()).context("Invalid resized data")
+    Resizer::new().resize_typed(&source, &mut output, &options)?;
+    Ok(result)
 }
 
 fn dimensions(opts: &Resize, w: u32, h: u32) -> Result<(u32, u32)> {
@@ -131,7 +134,7 @@ pub fn transform(
         (w, h) = dimensions(r, w, h)?;
         let (pw, ph) = if preview { proxy_size(w, h) } else { (w, h) };
         if img.dimensions() != (pw, ph) {
-            img = resample(&img, pw, ph, matches!(r.mode, Mode::Fill))?;
+            img = resample(&mut img, pw, ph, matches!(r.mode, Mode::Fill))?;
         }
     }
     edit.check_size(w, h)?;
@@ -153,4 +156,38 @@ pub fn proxy_size(w: u32, h: u32) -> (u32, u32) {
         ((w as f64 * scale).round() as u32).max(1),
         ((h as f64 * scale).round() as u32).max(1),
     )
+}
+
+#[test]
+fn typed_batch_resize_preserves_source_and_original_lanczos_pixels() {
+    use fast_image_resize::{
+        images::{Image, ImageRef},
+        PixelType,
+    };
+    let original = RgbaImage::from_fn(83, 49, |x, y| {
+        Rgba([x as u8, y as u8, (x * y) as u8, (x + 7 * y) as u8])
+    });
+    let mut pixels = original.clone();
+    let source = ImageRef::new(83, 49, &original, PixelType::U8x4).unwrap();
+    for (w, h, fill) in [
+        (51, 36, false),
+        (93, 61, true),
+        (83, 11, false),
+        (29, 49, true),
+    ] {
+        let mut expected = Image::new(w, h, PixelType::U8x4);
+        let mut options =
+            ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
+        if fill {
+            options = options.fit_into_destination(None);
+        }
+        Resizer::new()
+            .resize(&source, &mut expected, &options)
+            .unwrap();
+        assert_eq!(
+            resample(&mut pixels, w, h, fill).unwrap().into_raw(),
+            expected.into_vec()
+        );
+        assert_eq!(pixels, original);
+    }
 }

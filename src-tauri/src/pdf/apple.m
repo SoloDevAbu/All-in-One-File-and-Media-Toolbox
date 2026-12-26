@@ -9,6 +9,7 @@
 #import <dispatch/dispatch.h>
 #import <dlfcn.h>
 #include <stdbool.h>
+#include <math.h>
 
 #define TRY @autoreleasepool { @try
 #define END(value) @catch (NSException *exception) { return value; } }
@@ -136,6 +137,17 @@ void tb_pdf_free(char *s) { free(s); }
 
 static bool draw(CGPDFPageRef page, uint8_t *pixels, int w, int h) {
     if (!page) return false;
+    // Quartz can center a smaller page without enlarging it. Normalize
+    // its rotated crop bounds to the requested raster, so the bitmap and
+    // OCR word coordinates share the same origin and scale at every DPI.
+    CGRect crop = CGRectIntersection(CGPDFPageGetBoxRect(page, kCGPDFCropBox),
+                                     CGPDFPageGetBoxRect(page, kCGPDFMediaBox));
+    if (CGRectIsEmpty(crop)) return false;
+    CGRect box = CGRectMake(0, 0, w, h);
+    CGAffineTransform drawing = CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, box, 0, false);
+    CGRect mapped = CGRectApplyAffineTransform(crop, drawing);
+    if (CGRectIsEmpty(mapped) || !isfinite(mapped.origin.x) || !isfinite(mapped.origin.y) ||
+        !isfinite(mapped.size.width) || !isfinite(mapped.size.height)) return false;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     if (!space) return false;
     CGContextRef c = CGBitmapContextCreate(pixels, w, h, 8, 4 * w, space,
@@ -143,10 +155,11 @@ static bool draw(CGPDFPageRef page, uint8_t *pixels, int w, int h) {
     CGColorSpaceRelease(space);
     if (!c) return false;
     @try {
-        CGRect box = CGRectMake(0, 0, w, h);
         CGContextSetRGBFillColor(c, 1, 1, 1, 1);
         CGContextFillRect(c, box);
-        CGContextConcatCTM(c, CGPDFPageGetDrawingTransform(page, kCGPDFCropBox, box, 0, false));
+        CGContextScaleCTM(c, w / mapped.size.width, h / mapped.size.height);
+        CGContextTranslateCTM(c, -mapped.origin.x, -mapped.origin.y);
+        CGContextConcatCTM(c, drawing);
         CGContextDrawPDFPage(c, page);
     } @finally {
         CGContextRelease(c);

@@ -371,7 +371,43 @@
       }
     }
     await invoke("measure", { sample: { documents } })
+    const automationShot = async (name) => {
+      if (!window.captureTools) return
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      await invoke("measure", { sample: { capture: name } })
+      await new Promise((resolve) => setTimeout(resolve, 950))
+    }
+    await click("Clear finished")
+    await click("Dashboard")
+    await click("Clear all")
+    await click("Browse files")
+    await wait(() => document.body.innerText.includes("sample.png"))
+    await click("Batch Processing")
+    await wait(() => document.querySelector(".flowCheck"))
+    await automationShot("batch")
+    await click("Presets")
+    await wait(() => document.querySelector(".presetGrid article"))
+    await automationShot("presets")
+    const web = await wait(() =>
+      [...document.querySelectorAll(".presetGrid article")].find((a) =>
+        a.innerText.includes("Web-optimized images"),
+      ),
+    )
+    web.querySelector("button.link").click()
+    await wait(() => document.querySelectorAll(".flowLine li").length === 2)
+    await automationShot("workflow")
+    await click("Run batch")
+    await wait(
+      () => document.querySelector(".result p")?.textContent.endsWith(".webp"),
+      400,
+    )
+    await click("Processing History")
+    await wait(() =>
+      document.querySelector(".flowHistory")?.innerText.includes(".webp"),
+    )
+    await automationShot("history")
     if (window.measureRecovery) {
+      await click("Processing Queue")
       await click("Clear finished")
       await click("Dashboard")
       await click("Clear all")

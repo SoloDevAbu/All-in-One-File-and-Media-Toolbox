@@ -10,6 +10,7 @@ use media_toolbox::{
 };
 use rfd::AsyncFileDialog;
 mod assets;
+mod automation;
 mod discovery;
 mod file_views;
 mod pdf_bridge;
@@ -421,6 +422,7 @@ async fn submit(
     mut paths: Vec<PathBuf>,
     mut options: Options,
     retry_id: Option<u64>,
+    batch: Option<u64>,
 ) -> Result<(), String> {
     if paths.is_empty() || paths.len() > MAX_BATCH {
         return Err("Choose between 1 and 16,384 files".into());
@@ -512,7 +514,10 @@ async fn submit(
             }
         })
         .collect();
-    state.queue.enqueue(tasks).map_err(|e| e.to_string())
+    state
+        .queue
+        .enqueue_batch(tasks, batch)
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(feature = "native-smoke")]
@@ -774,6 +779,7 @@ fn main() {
             let queue = Queue::new(move |job| {
                 if job.status == "Failed" {
                     let operation = match job.options.operation {
+                        Operation::Workflow { .. } => "workflow",
                         Operation::Rename { .. } => "rename",
                         Operation::Vision { .. } => "vision",
                         Operation::Metadata { .. } => "metadata",
@@ -875,6 +881,7 @@ fn main() {
             choose_inputs,
             read_inputs,
             release_inputs,
+            automation::automation,
             read_jobs,
             preview,
             stop_preview,
@@ -933,6 +940,7 @@ fn main() {
         choose_inputs,
         read_inputs,
         release_inputs,
+        automation::automation,
         read_jobs,
         preview,
         stop_preview,

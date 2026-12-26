@@ -73,3 +73,9 @@ Illustrative 30-day steady state with two complete routine runs and one main pus
 ### Vision changes
 
 Run the pinned vision builder after changing the native worker, then rebuild the Rust desktop so its embedded engine digests match. Use `cargo test --manifest-path src-tauri/Cargo.toml --locked --test vision` and `pnpm test src/vision/plan.test.ts` for iteration. See [the permanent workloads](../PERFORMANCE.md#phase-6-vision-workloads) for the large tier. Build tools and checked downloads stay outside the repository in Cloud. Optional model fixtures stay out of runtime, media caches and installer uploads. Keep CI's installed self-check on both platforms.
+
+### Phase 7 checks
+
+Run `cargo test --locked --manifest-path src-tauri/Cargo.toml --test workflow` and `pnpm test:e2e tests/batch.spec.ts` after building. The full tier adds the ignored real-file workload and FULL_HISTORY=1. See PERFORMANCE.md. Keep legacy and native checks enabled.
+
+After repeated failures to allocate a macOS 26 hosted runner on #11 and its merge, first attempts still request macOS 26. PR reruns use standard macOS 15 Apple Silicon with a separate media cache key. The matrix name describes the original label. Verify the actual host notice, Rust target and installed architecture. Use the retry for runner acquisition failures. Never treat an alternate OS image as resolving a macOS 26 application failure. Main, manual and scheduled builds continue on 26. Preserve all gates.

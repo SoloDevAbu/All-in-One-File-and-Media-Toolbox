@@ -1,3 +1,4 @@
+import SaveSettings from "../batch/SaveSettings"
 import { useEffect, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { Tags, ShieldCheck, FileJson, ArrowRight } from "lucide-react"
@@ -244,6 +245,7 @@ export default function Metadata(
           {view?.note && <div className="ft-note">{view.note}</div>}
           <hr />
           <Destination {...p} />
+          <SaveSettings operation={{ tool: "metadata", edit: edit }} />
           {files.length > 1 && (
             <small>
               Applies to all {files.length} selected files. Unsupported
