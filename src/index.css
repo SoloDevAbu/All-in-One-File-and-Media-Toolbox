@@ -833,3 +833,24 @@ dt {
 .toolPreset input{padding:7px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 
 @media(max-height:855px){nav button:not(.filter button){height:37px}}
+
+/* Keep draft editors mounted while searching without exposing their controls. */
+main > .content[hidden] { display: none; }
+.noCategories { padding: 8px 12px; }
+.searchEmpty { display: grid; justify-items: center; gap: 12px; }
+.searchEmpty h2 { color: var(--ink); }
+.searchEmpty > svg { width: 32px; height: 32px; color: var(--accent); }
+.searchEmpty button { color: var(--ink); }
+@media (max-height: 700px) {
+  .brand, header { height: 56px; }
+  .content, .content.editing { padding-top: 16px; }
+  .heading { margin-bottom: 15px; }
+  h1 { font-size: 24px; }
+  .content .drop, .content .desk .drop { min-height: 148px; padding: 18px 24px; }
+  .drop h2 { font-size: 21px; }
+  .drop p { margin: 3px 0 13px; }
+  .drop .illustration { display: none; }
+  .content > h2 { margin: 18px 0 12px; }
+  .content .card { padding: 14px; }
+  .content .tile { width: 35px; height: 35px; }
+}

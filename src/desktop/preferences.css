@@ -74,7 +74,7 @@
   content: "−";
 }
 .deskSave {
-  background: var(--accent);
+  background: var(--color-primary);
   color: white;
   border-radius: 9px;
   padding: 10px 15px;

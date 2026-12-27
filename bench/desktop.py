@@ -69,7 +69,7 @@ def measure(binary, capture=None):
                 app.kill()
 
     report = {}
-    for key in "main compact both actions panel processing recovered tray settings".split():
+    for key in "main compact both actions panel processing recovered tray settings settled".split():
         rows = states[key]
         if not rows:
             raise RuntimeError(f"No samples for {key}")

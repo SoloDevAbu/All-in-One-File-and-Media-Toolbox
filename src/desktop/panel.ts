@@ -15,6 +15,7 @@ function render(s: Snapshot) {
   document.body.className =
     s.theme + (s.drag ? " drag" : "") + (s.error ? " error" : "")
   $("main").hidden = !wide
+  $("#more").setAttribute("aria-expanded", String(wide))
   $("#more").title = wide ? "Collapse" : "Expand"
   $("#more").dataset.key = wide ? "collapse" : "expand"
   $('[data-key="pin"]').setAttribute("aria-pressed", String(s.pin))
@@ -36,6 +37,11 @@ function render(s: Snapshot) {
   bar.hidden = !s.running
   bar.value = s.progress
   $("#heading").textContent = s.id ? "Suggested actions" : "Quick actions"
+  if (!wide) {
+    if (signature) $("#actions").replaceChildren()
+    signature = ""
+    return
+  }
   if (!s.list) {
     for (const btn of document.querySelectorAll<HTMLButtonElement>(
       '[data-key^="run:"]',

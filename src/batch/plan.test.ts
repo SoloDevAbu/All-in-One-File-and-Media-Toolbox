@@ -72,3 +72,27 @@ test("settings from tools never save input grants or text", () => {
   expect(safe).toBeDefined()
   expect(JSON.stringify(safe)).not.toMatch(/private|secret/)
 })
+
+test("protected archives cannot silently become unencrypted presets", () => {
+  const archive = (password: string) =>
+    fromTool({
+      operation: {
+        tool: "archive",
+        edit: {
+          action: "create",
+          format: "zip",
+          level: 6,
+          max_mib: 512,
+          max_entries: 1000,
+          password,
+          selected: [],
+        },
+      },
+      directory: null,
+      suffix: "",
+      report: false,
+      overwrite: false,
+    })
+  expect(archive("")).toBeDefined()
+  expect(archive("private")).toBeUndefined()
+})

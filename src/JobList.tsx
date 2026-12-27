@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core"
 import type { Draft } from "./batch/Studio"
-import { runs, fromTool as configFor } from "./batch/store"
+import { reusable } from "./batch/store"
 import { paused, setPaused, totals, moved, failedJobs } from "./jobs"
 import { memo, useRef, useState, useSyncExternalStore } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
@@ -222,8 +222,7 @@ export default function Jobs({
   })
   const control = (request: unknown, done: () => void = () => {}) =>
     invoke("automation", { request }).then(done).catch(fail)
-  const settings = (job: Job) =>
-    runs.get(job.batch ?? 0) ?? configFor(job.options)
+  const settings = reusable
   const retryOne = (job: Job) => {
     if (job.options.operation.tool !== "workflow") return retry(job)
     const plan = settings(job)

@@ -53,7 +53,7 @@
     await wait(() => document.querySelector(".deskSettings"), "settings")
     document.querySelector(".deskSettings").scrollIntoView({ block: "center" })
     await stage("settings")
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 5; i++) {
       await tap("hidden")
       window.desktopStage = ""
       toggle().click()
@@ -68,6 +68,7 @@
       await desk("hide")
       await sleep(300)
     }
+    await stage("settled")
     passed = true
   } catch (e) {
     await invoke("measure", { sample: { failure: String(e) } })

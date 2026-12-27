@@ -596,7 +596,7 @@ export function fromTool(o: Options): Plan | undefined {
       s = { kind: "document", edit: op.edit }
       break
     case "archive":
-      if (op.edit.selected.length) return
+      if (op.edit.password || op.edit.selected.length) return
       s =
         op.edit.action === "create"
           ? { kind: "archive", format: op.edit.format, level: op.edit.level }

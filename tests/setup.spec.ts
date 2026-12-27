@@ -146,6 +146,8 @@ test("image tools share file selection and non-destructive controls offline", as
     } else {
       await page.getByLabel("Aspect ratio").selectOption("1")
       const handle = page.locator('[data-handle="se"]')
+      // Wait for responsive preview layout and hit-testing before dragging.
+      await handle.hover()
       const rect = (await handle.boundingBox())!
       const width = await page.getByLabel("Width", { exact: true }).inputValue()
       await page.mouse.move(rect.x + 4, rect.y + 4)

@@ -69,11 +69,10 @@ async function serve() {
   if (running) return
   running = true
   try {
-    while (pending.size) {
+    while (pending.size && !document.hidden) {
       const [file, show] = pending.entries().next().value!
       pending.delete(file)
       try {
-        const started = generation
         const url = file.image
           ? await invoke<string>("preview", { path: file.path })
           : /\.(wav|flac|mp3|opus|ogg|aac|m4a|aiff?)$/i.test(file.name)
@@ -82,7 +81,6 @@ async function serve() {
                 path: file.path,
                 request: { kind: "still", at: 0, size: 112 },
               })
-        if (started === generation) cacheImage(file, url)
         show(url)
       } catch {
         show("")
@@ -101,9 +99,12 @@ export function preview(file: Info, show: (url: string) => void) {
     show(hit)
     return
   }
+  const started = generation
   let mounted = true
   const render = (url: string) => {
-    if (mounted) show(url)
+    if (!mounted) return
+    if (url && started === generation && !document.hidden) cacheImage(file, url)
+    show(url)
   }
   pending.set(file, render)
   void serve()
@@ -119,3 +120,22 @@ export function clearPreviews() {
   cache.clear()
   bytes = 0
 }
+
+export function releasePreview(path: string) {
+  for (const info of pending.keys())
+    if (info.path === path) pending.delete(info)
+  for (const [info, url] of cache) {
+    if (info.path !== path) continue
+    cache.delete(info)
+    bytes -= url.length * 2
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    void serve()
+    return
+  }
+  clearTimeout(trimTimer)
+  trim(0, 0)
+})

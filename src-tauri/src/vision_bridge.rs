@@ -32,6 +32,7 @@ pub async fn vision(app: AppHandle, request: RequestKind) -> Result<Value, Strin
             else {
                 return Ok(models::list(&state.models()));
             };
+            crate::files::local_path(file.path()).map_err(|e| e.to_string())?;
             src = Some(file.path().to_owned());
             None
         }
@@ -134,7 +135,7 @@ pub async fn vision_paste(app: AppHandle, request: Request<'_>) -> Result<(), St
             .files(vec![path.clone()])
             .map_err(anyhow::Error::msg)?;
         clips.insert(path, file);
-        app.emit("selection", None::<String>)?;
+        app.emit_to("main", "selection", None::<String>)?;
         Ok(())
     })
     .await

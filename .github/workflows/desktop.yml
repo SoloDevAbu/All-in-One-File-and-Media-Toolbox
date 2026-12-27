@@ -116,6 +116,10 @@ jobs:
               if "--disable-network" not in version or any(flag in version for flag in
                       ("--enable-gpl", "--enable-nonfree", "--enable-version3")):
                   raise SystemExit("Unexpected media build flags")
+              protocols = subprocess.check_output([exe, "-hide_banner", "-protocols"], text=True)
+              enabled = {line.strip() for line in protocols.splitlines() if line.startswith(" ")}
+              if enabled != {"file", "pipe"}:
+                  raise SystemExit(f"Unexpected {tool} protocols: {sorted(enabled)}")
               if tool == "ffmpeg" and version.strip() != (runtime / "BUILD.txt").read_text().strip():
                   raise SystemExit("Media runtime and build record disagree")
       - uses: actions/cache/save@v5
