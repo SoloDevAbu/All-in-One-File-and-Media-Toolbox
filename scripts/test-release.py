@@ -1,5 +1,7 @@
 import json
 import tempfile
+import tarfile
+from contextlib import nullcontext
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -31,6 +33,20 @@ class PolicyTests(unittest.TestCase):
                     release.dump(root / "tauri.conf.json", copy)
                     with self.assertRaises(ValueError):
                         release.check()
+
+    def test_update_uses_only_the_mounted_app(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / "mounted/File and Media Toolbox.app"
+            app.mkdir(parents=True)
+            (app / "binary").write_bytes(b"exact downloaded bytes")
+            (app.parent / "sibling").write_bytes(b"omit")
+            with patch.object(release, "mounted", return_value=nullcontext(app)) as mount:
+                archive = release.mac_update(root / "candidate.dmg", root)
+            mount.assert_called_once_with(root / "candidate.dmg")
+            with tarfile.open(archive) as f:
+                self.assertEqual(f.getnames(), [app.name, app.name + "/binary"])
+                self.assertEqual(f.extractfile(app.name + "/binary").read(), b"exact downloaded bytes")
 
     def test_candidate_produces_no_release(self):
         jobs = (release.ROOT / ".github/workflows/candidate.yml").read_text()

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
-from release import check, dump, HOST, ID, require, ROOT, sha, sign_update, TARGETS, VERSION
+from release import check, dump, HOST, ID, mac_update, require, ROOT, sha, sign_update, TARGETS, VERSION
 
 WIN = sys.platform == "win32"
 
@@ -98,9 +98,7 @@ def build(target, output):
     run("codesign", "--timestamp", "--sign", identity, dmg)
     notarize(dmg)
     run("hdiutil", "verify", dmg)
-    payload = output / (app.name + ".tar.gz")
-    run("tar", "-czf", payload, "-C", app.parent, app.name, env={**os.environ, "COPYFILE_DISABLE": "1"})
-    return dmg, payload
+    return dmg, mac_update(dmg, output)
 
 
 def main():

@@ -1,4 +1,5 @@
 """Non-publishing candidate checks. Run from the repository root, Python 3.11+."""
+import contextlib
 import hashlib
 import json
 import os
@@ -151,6 +152,27 @@ def sign_update(package, key_file, pubkey, test, password=None):
     return detached.read_text().strip()
 
 
+@contextlib.contextmanager
+def mounted(dmg):
+    with tempfile.TemporaryDirectory() as mount:
+        subprocess.run(["hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg],
+                       check=True, timeout=300)
+        try:
+            app, = Path(mount).glob("*.app")
+            yield app
+        finally:
+            subprocess.run(["hdiutil", "detach", mount], check=True, timeout=300)
+
+
+def mac_update(dmg, tmp):
+    # A DMG-only Tauri build is free to remove its intermediate macos/ bundle.
+    with mounted(dmg) as app:
+        payload = Path(tmp) / (app.name + ".tar.gz")
+        subprocess.run(["tar", "-czf", payload, "-C", app.parent, app.name], check=True,
+                       env={**os.environ, "COPYFILE_DISABLE": "1"})
+    return payload
+
+
 def evidence(target):
     check()
     require(target in TARGETS, "Unknown target")
@@ -166,13 +188,7 @@ def evidence(target):
         key = Path(tmp) / "ephemeral.key"
         subprocess.run([*CLI, "signer", "generate", "--ci", "-w", key], check=True, stdout=subprocess.DEVNULL)
         pub = Path(str(key) + ".pub")
-        if windows:
-            payload = installer
-        else:
-            app, = bundle.glob("macos/*.app")
-            payload = Path(tmp) / (app.name + ".tar.gz")
-            subprocess.run(["tar", "-czf", payload, "-C", app.parent, app.name], check=True,
-                           env={**os.environ, "COPYFILE_DISABLE": "1"})
+        payload = installer if windows else mac_update(installer, tmp)
         signature = sign_update(payload, key, pub, True)
         if not windows:
             folder = Path(os.environ["RUNNER_TEMP"]) / "compatibility"

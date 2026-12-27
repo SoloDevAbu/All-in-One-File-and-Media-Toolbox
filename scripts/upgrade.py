@@ -1,15 +1,13 @@
 """Exercise real installer transitions only on disposable GitHub-hosted runners."""
-import contextlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import zipfile
-from release import ID, REPORT, VERSION, require, sha
+from release import ID, REPORT, VERSION, mounted, require, sha
 
 WIN = sys.platform == "win32"
 PRIOR = json.loads(Path(__file__).with_name("previous-installers.json").read_text())
@@ -39,17 +37,6 @@ def fetch(folder, required):
 
 def run(*args):
     subprocess.run(args, check=True, timeout=300)
-
-
-@contextlib.contextmanager
-def mounted(dmg):
-    with tempfile.TemporaryDirectory() as mount:
-        run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, dmg)
-        try:
-            app, = Path(mount).glob("*.app")
-            yield app
-        finally:
-            run("hdiutil", "detach", mount)
 
 
 def verify(binary, version):
