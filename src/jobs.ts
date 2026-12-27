@@ -147,6 +147,7 @@ export function monitorJobs(callback: typeof monitor) {
 export function applyJobs(jobs: Job[], more: boolean) {
   pending = more
   const completed: Recent[] = []
+  let newest = 0
   let stamp = 0
   for (const job of jobs) {
     const old = records.get(job.id)
@@ -160,11 +161,20 @@ export function applyJobs(jobs: Job[], more: boolean) {
       finished.add(job.id)
       if (job.status !== "Completed") failed.add(job.id)
       if (!stamp) stamp = Math.max(Date.now(), (jobHistory()[0]?.id ?? 0) + 1)
-      completed.push({ source: job.source, status: job.status, id: stamp++ })
+      // Only the latest 50 session entries are shown. Preserve every
+      // terminal job in the queue and the durable IndexedDB writer.
+      completed[newest++ % 50] = {
+        source: job.source,
+        status: job.status,
+        id: stamp++,
+      }
     }
   }
   if (completed.length) {
-    history = [...completed.reverse(), ...jobHistory()].slice(0, 50)
+    const offset = newest % completed.length
+    history = [...completed.slice(offset), ...completed.slice(0, offset)]
+      .reverse()
+      .concat(jobHistory().slice(0, 50 - completed.length))
   }
   if (finished.size > 16384) {
     for (const id of finished) {
@@ -180,6 +190,7 @@ export function applyJobs(jobs: Job[], more: boolean) {
 }
 
 let draining = false
+export const writingHistory = () => draining
 let requested = false
 // Wake on an edge, then pull only while there is work, with one request in flight.
 export async function drainJobs() {
@@ -191,7 +202,8 @@ export async function drainJobs() {
       requested = false
       const start = performance.now()
       const page = await invoke<{ jobs: Job[]; more: boolean }>("read_jobs")
-      applyJobs(page.jobs, page.more)
+      if (page.jobs.length || page.more || pending)
+        applyJobs(page.jobs, page.more)
       // Overlap the frame budget with persistence. One transaction and one
       // IPC page at most, even if IndexedDB stalls or the queue stays busy.
       const delay = 24 - (performance.now() - start)

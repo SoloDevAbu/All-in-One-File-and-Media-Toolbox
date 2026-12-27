@@ -94,6 +94,7 @@ struct Pending {
 }
 #[derive(Default)]
 struct State {
+    installing: bool,
     paused: bool,
     renaming: Option<u64>,
     waiting: VecDeque<Pending>,
@@ -128,6 +129,29 @@ impl Queue {
         let state = self.state.lock().unwrap();
         !state.waiting.is_empty() || !state.running.is_empty()
     }
+    // Check and reserve under the same lock as enqueue. A job that started
+    // and finished during a download must also defer installation (history).
+    pub fn idle_epoch(&self) -> Result<u64> {
+        let s = self.state.lock().unwrap();
+        ensure!(
+            !s.installing && s.waiting.is_empty() && s.running.is_empty(),
+            "Wait for the queue to finish"
+        );
+        Ok(s.next)
+    }
+    pub fn install_if_idle<T>(&self, epoch: u64, install: impl FnOnce() -> Result<T>) -> Result<T> {
+        {
+            let mut s = self.state.lock().unwrap();
+            ensure!(
+                !s.installing && s.next == epoch && s.waiting.is_empty() && s.running.is_empty(),
+                "Queue changed. Install again after processing."
+            );
+            s.installing = true;
+        }
+        let result = install();
+        self.state.lock().unwrap().installing = false;
+        result
+    }
     pub fn configure(self: &Arc<Self>, limit: usize) -> Result<()> {
         ensure!((1..=4).contains(&limit), "Concurrency must be 1–4");
         self.state.lock().unwrap().limit = limit.min(self.cpu_limit);
@@ -139,6 +163,7 @@ impl Queue {
     }
     pub fn enqueue_batch(self: &Arc<Self>, tasks: Vec<Task>, batch: Option<u64>) -> Result<()> {
         let mut state = self.state.lock().unwrap();
+        ensure!(!state.installing, "An update is being installed");
         ensure!(
             !tasks.is_empty()
                 && tasks.len() + state.waiting.len() + state.running.len() <= MAX_BATCH,
@@ -435,6 +460,32 @@ impl State {
 mod tests {
     use super::*;
 
+    #[test]
+    fn upgrade_reservation_excludes_jobs_and_releases_after_failure() {
+        let q = Queue::new(|_| {});
+        let epoch = q.idle_epoch().unwrap();
+        q.state
+            .lock()
+            .unwrap()
+            .running
+            .insert(1, (Arc::default(), false, 1));
+        assert!(q.install_if_idle(epoch, || Ok(())).is_err());
+        q.state.lock().unwrap().running.clear();
+        q.state.lock().unwrap().next += 1;
+        assert!(q.install_if_idle(epoch, || Ok(())).is_err());
+        let fresh = q.idle_epoch().unwrap();
+        let result: Result<()> = q.install_if_idle(fresh, || {
+            assert!(q.idle_epoch().is_err());
+            assert!(q
+                .enqueue(vec![])
+                .unwrap_err()
+                .to_string()
+                .contains("update"));
+            anyhow::bail!("installer failed")
+        });
+        assert!(result.is_err());
+        assert_eq!(q.idle_epoch().unwrap(), fresh);
+    }
     #[test]
     fn large_selection_stays_out_of_notifications() {
         let options = Options {

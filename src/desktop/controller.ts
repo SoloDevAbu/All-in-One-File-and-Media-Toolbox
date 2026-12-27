@@ -93,7 +93,7 @@ let batch:
       name: string
     }
   | undefined
-let list: ReturnType<typeof choices> = []
+let list: ReturnType<typeof choices> | undefined
 let theme = "System"
 export const call = (kind: string, data: Record<string, unknown> = {}) =>
   invoke<void>("desktop", { request: { kind, ...data } })
@@ -106,11 +106,17 @@ function report(e: unknown) {
   if (!shown) fail(e)
   publish()
 }
-function build() {
+function invalidateChoices() {
+  list = undefined
+}
+// Avoid sorting and validating up to 500 presets on hidden panel updates.
+function currentChoices() {
+  if (list) return list
   list = choices(drop, saved, prefs.stars)
   const preferred = focus || (drop ? prefs.defaults[classify(drop)] : "")
   if (preferred)
     list.sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))
+  return list
 }
 function publish(progressOnly = false) {
   if (!shown) return
@@ -142,7 +148,7 @@ function publish(progressOnly = false) {
     list:
       progressOnly || !expanded
         ? undefined
-        : list.map(({ id, label, group }) => ({
+        : currentChoices().map(({ id, label, group }) => ({
             id,
             label,
             group: focus === id ? "Selected" : group,
@@ -160,6 +166,7 @@ function schedule() {
 async function open(wide: boolean) {
   clearTimeout(collapse)
   expanded = wide
+  if (!wide) invalidateChoices()
   const { width, opacity, pin } = prefs
   shown = true
   try {
@@ -207,7 +214,7 @@ export async function apply(p: Preferences) {
   localStorage.setItem(storage, JSON.stringify(p))
   prefs = p
   if (!prefs.remember) localStorage.removeItem(point)
-  build()
+  invalidateChoices()
   notify()
   if (!desktop) return
   if (p.enabled) await open(enabled && expanded)
@@ -215,7 +222,7 @@ export async function apply(p: Preferences) {
     drop = undefined
     focus = ""
     reading = 0
-    build()
+    invalidateChoices()
     await call("clear")
     await hide()
   }
@@ -228,7 +235,7 @@ async function toggle(wide = false) {
   if (wide && !expanded) await open(true)
 }
 async function run(id: string) {
-  const item = list.find((x) => x.id === id)
+  const item = currentChoices().find((x) => x.id === id)
   if (!drop || batch || !item)
     throw Error("Choose an available action for these files")
   const { recipe, label } = item
@@ -257,7 +264,7 @@ async function run(id: string) {
   drop = undefined
   focus = ""
   error = false
-  build()
+  invalidateChoices()
   publish()
   try {
     await call("start", { id: source.id, batch: token, plan: recipe })
@@ -338,6 +345,9 @@ async function action(e: Message) {
     clearTimeout(collapse)
     clearTimeout(move)
     shown = expanded = drag = false
+    clearTimeout(timer)
+    timer = undefined
+    invalidateChoices()
     return
   }
   if (k === "ready") {
@@ -363,7 +373,7 @@ async function action(e: Message) {
     drop = undefined
     error = false
     message = "Checking files…"
-    build()
+    invalidateChoices()
     await open(true)
     return
   }
@@ -380,7 +390,7 @@ async function action(e: Message) {
     drop = e as Drop
     error = false
     message = ""
-    build()
+    invalidateChoices()
     publish()
     const auto = automatic(prefs, drop)
     if (auto && !batch && !focus) await run(auto.id)
@@ -393,8 +403,8 @@ async function action(e: Message) {
   }
   if (k.startsWith("favorite:")) {
     focus = "preset:" + k.slice(9)
-    build()
-    message = list.some((a) => a.id === focus)
+    invalidateChoices()
+    message = currentChoices().some((a) => a.id === focus)
       ? "Drop files to use this favorite"
       : "Choose compatible files"
     return toggle(true)
@@ -417,7 +427,7 @@ async function action(e: Message) {
     reading = 0
     message = ""
     focus = ""
-    build()
+    invalidateChoices()
     publish()
     await call("clear")
     later()
@@ -437,7 +447,7 @@ async function action(e: Message) {
   if (["batch", "rename", "inspect"].includes(k) && drop) {
     const id = drop.id
     drop = undefined
-    build()
+    invalidateChoices()
     publish()
     navigate(
       k === "inspect" ? "archiveExtract" : k === "rename" ? "rename" : "batch",
@@ -483,7 +493,7 @@ export async function start(
       void presets()
         .then(async (items) => {
           saved = items
-          build()
+          invalidateChoices()
           publish()
           await configure(prefs)
         })
@@ -495,7 +505,7 @@ export async function start(
   } catch (e) {
     fail(e)
   }
-  build()
+  invalidateChoices()
   try {
     await configure(prefs)
     if (prefs.enabled) await open(false)

@@ -1,4 +1,16 @@
-# Phase 8.2 release readiness
+# Phase 8.3 release readiness
+
+**NO-GO.** Base 6893103 includes Phase 8.2. [Release checks](RELEASE.md), [upgrades](UPDATES.md) and [distribution](DISTRIBUTION.md) prepare private verification only. See the Phase 8.3 PR for commit-specific CI results. No policy approval or public release.
+
+| Severity | Evidence and action before release |
+|---|---|
+| Blocker | PR #14 measured a 20,682,197-byte DMG against 3,999,421. Full 8.1 and 8.2 builds near 20.69 MB and Windows near 322.8 MB support testing 23 MB and 356 MB decimal as provisional limits. Confirm headroom after updater, signing, stapling and WebView2 refreshes. Only the owner may change budgets. |
+| Blocker | [Distribution inventory](DEPENDENCIES.md#phase-83-distribution-inventory) and [source kit](docs/RELINKING.md) leave DUTS, codec rights, matching package sources, attribution and Microsoft terms open. |
+| Blocker | Local desktop lock audit found [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html) in zbus 5.19.0 via the Linux dependency of single-instance. Neither shipping target selects it. Track a compatible upstream fix for 6.9.0 or later. Keep the check failing until resolved. |
+| Blocker | No production credentials, deployed entitlement service or authenticated real-device update rehearsal. Verify signed, timestamped and notarized artifacts, prior user data, restart, power failure, disk exhaustion, rollback repair and purchase revocation before sale. |
+| High | PR #14 macOS startup 4613 ms and idle 199.55 MiB miss targets. Windows 552 ms and 132.56 MiB. Repeat under matching OS and hardware. [Linux results](PERFORMANCE.md#phase-83-release-checks) show mixed large-batch and panel recovery outcomes. |
+
+## Phase 8.2 historical assessment
 
 **NO-GO for commercial release.** Phase 8.1 merged at 42a0323. Use the Phase 8.2 PR for the exact tested SHA, runner versions, post-build numbers and installer verification. This assessment does not authorize distribution or change any gate.
 

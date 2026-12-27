@@ -45,6 +45,7 @@ import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews, releasePreview } from "./previews"
 import { watchIdle } from "./memory"
 
+const SoftwareUpdates = lazy(() => import("./desktop/Updates"))
 const loadDesk = () => import("./desktop/controller")
 const loadSettings = () => import("./desktop/Preferences")
 const DesktopPreferences = lazy(loadSettings)
@@ -111,6 +112,23 @@ export function mergeFiles(current: Input[], incoming: Info[]) {
 }
 
 export default function App() {
+  const [upgrade, announce] = useState("")
+  useEffect(() => {
+    if (!desktop) return
+    const show = (e: Event) => announce((e as CustomEvent<string>).detail)
+    window.addEventListener("update-offer", show)
+    let timer: number | undefined
+    if (localStorage.getItem("updates.auto") === "yes") {
+      timer = window.setTimeout(
+        () => void import("./desktop/Updates").then((m) => m.check(true)),
+        15000,
+      )
+    }
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener("update-offer", show)
+    }
+  }, [])
   useEffect(() => {
     if (desktop && navigator.userAgent.includes("Windows")) {
       return watchIdle((idle) => {
@@ -583,6 +601,19 @@ export default function App() {
               <PanelsTopLeft />
             </button>
           )}
+          {upgrade && (
+            <button
+              className="link"
+              onClick={() => {
+                go("Settings")
+                requestAnimationFrame(() =>
+                  document.getElementById("software-updates")?.scrollIntoView(),
+                )
+              }}
+            >
+              Update {upgrade}
+            </button>
+          )}
           <button
             title={"Theme: " + settings.theme}
             onClick={() =>
@@ -944,6 +975,7 @@ export default function App() {
                 />
                 <Suspense fallback={null}>
                   <DesktopPreferences />
+                  {desktop && <SoftwareUpdates />}
                 </Suspense>
               </>
             ) : (
