@@ -9,3 +9,10 @@ __pycache__/
 
 src-tauri/runtime/
 document-worker/target/
+# Local candidate reports. Keep key material outside the working tree.
+candidate/
+*.pfx
+*.p12
+*.key
+*.p8
+*.mobileprovision

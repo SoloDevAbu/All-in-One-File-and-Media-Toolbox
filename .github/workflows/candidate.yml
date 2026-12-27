@@ -1,0 +1,93 @@
+name: Release candidate verification
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Confirm the package.json version
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: candidate-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release-candidate
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the requested version and generate changes from the retained predecessor
+        env:
+          EXPECTED: ${{ inputs.version }}
+        run: |
+          python3 scripts/release.py check
+          test "$(jq -r .version package.json)" = "$EXPECTED"
+          base=$(jq -r .commit scripts/previous-installers.json)
+          git merge-base --is-ancestor "$base" HEAD
+          git log --format='- %s (%h)' "$base..HEAD" > changes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-changes
+          path: changes.md
+          retention-days: 14
+
+  security:
+    needs: authorize
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Audit production JavaScript and both Cargo locks
+        run: |
+          npm install --global pnpm@11.25.0
+          pnpm install --frozen-lockfile --ignore-scripts
+          tool=cargo-audit-x86_64-unknown-linux-gnu-v0.23.0
+          curl -fsSL "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/$tool.tgz" -o audit.tgz
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  audit.tgz" | sha256sum -c -
+          tar xzf audit.tgz "$tool/cargo-audit"
+          failed=0
+          pnpm audit --prod || failed=1
+          git clone --depth=1 https://github.com/RustSec/advisory-db.git "$RUNNER_TEMP/advisories"
+          for project in src-tauri document-worker; do
+            "$tool/cargo-audit" audit --no-fetch -d "$RUNNER_TEMP/advisories" -f "$project/Cargo.lock" || failed=1
+          done
+          exit "$failed"
+
+  native:
+    needs: authorize
+    uses: ./.github/workflows/desktop.yml
+    with:
+      candidate: true
+
+  assessment:
+    needs: [authorize, native, security]
+    if: always() && needs.authorize.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Record non-publishing verdict
+        env:
+          DESKTOP: ${{ needs.native.result }}
+          SECURITY: ${{ needs.security.result }}
+        run: |
+          {
+            echo "## Verification only · $GITHUB_SHA"
+            echo "Native builds and gates · $DESKTOP"
+            echo "Dependency checks · $SECURITY"
+            echo "NO-GO for publication. Temporary update keys only. Platform identity, notarization and legal approval are external."
+          } | tee -a "$GITHUB_STEP_SUMMARY" > readiness.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-readiness
+          path: readiness.md
+          retention-days: 14

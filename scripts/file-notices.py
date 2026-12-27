@@ -11,6 +11,7 @@ packages = json.loads(subprocess.check_output(
 names = set("kamadak-exif mutate_once roxmltree crc32fast regex-lite time unicode-normalization".split())
 names.update(("tauri-plugin-autostart", "tauri-plugin-single-instance", "tauri-plugin-global-shortcut",
               "global-hotkey", "auto-launch", "tray-icon"))
+names.update("tauri-plugin-updater reqwest minisign-verify native-tls hyper-tls tokio-native-tls osakit security-framework security-framework-sys schannel".split())
 texts = {}
 rows = []
 for package in packages:

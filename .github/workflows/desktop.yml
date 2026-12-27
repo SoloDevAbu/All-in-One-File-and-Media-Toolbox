@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      candidate:
+        type: boolean
+        default: false
   workflow_dispatch:
   schedule:
     - cron: "23 4 * * 1"
@@ -14,6 +19,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   desktop:
@@ -66,7 +72,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: src-tauri/runtime
-          key: media-${{ matrix.target }}-${{ runner.os == 'macOS' && github.event_name == 'pull_request' && github.run_attempt > 1 && 'os15-' || '' }}${{ hashFiles('scripts/build-media.sh','scripts/build-avif.sh','scripts/avif.c','scripts/pack-media.py','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
+          key: media-${{ matrix.target }}-${{ runner.os == 'macOS' && github.event_name == 'pull_request' && github.run_attempt > 1 && 'os15-' || '' }}${{ hashFiles('scripts/build-media.sh','scripts/build-avif.sh','scripts/avif.c','scripts/pack-media.py','scripts/media-provenance.sh','scripts/mac-codecs.sh','scripts/apple-media.mk') }}
       - name: Reject partial media cache matches
         if: steps.runtime.outputs.cache-matched-key && steps.runtime.outputs.cache-hit != 'true'
         run: |
@@ -93,6 +99,7 @@ jobs:
             tail -8 reports/media.log | sed 's/^/::error::/'
             exit 1
           }
+          bash scripts/media-provenance.sh
       - name: Build Apple Silicon media runtime
         if: runner.os == 'macOS' && steps.runtime.outputs.cache-hit != 'true'
         run: |
@@ -101,9 +108,14 @@ jobs:
             tail -8 reports/media.log | sed 's/^/::error::/'
             exit 1
           }
+          bash scripts/media-provenance.sh
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Verify package identity and release policy
+        run: |
+          python scripts/release.py check
+          python scripts/test-release.py
       - name: Recheck media build configuration before reuse
         shell: python
         run: |
@@ -299,7 +311,45 @@ jobs:
           if expected != f"{actual}  {delivered.name}":
               raise SystemExit("Downloaded installer does not match tested artifact")
           print("Verified delivery", actual)
-          delivered.unlink()
+      - name: Fetch digest-pinned previous installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          python scripts/upgrade.py fetch "${{ inputs.candidate && 'required' || 'if-retained' }}" 2>&1 | tee "$RUNNER_TEMP/check.log" || {
+            tail -8 "$RUNNER_TEMP/check.log" | cut -c1-500 | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: Verify temporary signatures and inventory the actual candidate
+        run: |
+          set -eo pipefail
+          python scripts/release.py evidence "${{ matrix.target }}" 2>&1 | tee "$RUNNER_TEMP/check.log" || {
+            tail -8 "$RUNNER_TEMP/check.log" | cut -c1-500 | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: Upgrade, uninstall and reinstall the verified download
+        run: |
+          set -eo pipefail
+          python scripts/upgrade.py exercise 2>&1 | tee "$RUNNER_TEMP/check.log" || {
+            tail -8 "$RUNNER_TEMP/check.log" | cut -c1-500 | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: Collect corresponding source and relink inputs
+        if: inputs.candidate
+        run: |
+          set -eo pipefail
+          python scripts/source-kit.py candidate/relink 2>&1 | tee "$RUNNER_TEMP/check.log" || {
+            tail -8 "$RUNNER_TEMP/check.log" | cut -c1-500 | sed 's/^/::error::/'
+            exit 1
+          }
+      - name: Retain candidate evidence without distributing update packages
+        if: always() && hashFiles('candidate/manifest.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: candidate-${{ matrix.target }}
+          path: candidate/
+          retention-days: 14
+          if-no-files-found: error
       - name: Measure production sizes and release workloads
         env:
           TARGET: ${{ matrix.target }}

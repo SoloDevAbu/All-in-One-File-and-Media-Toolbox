@@ -50,6 +50,7 @@ test("job pages notify once and evict old terminal records without losing active
   expect(jobLength()).toBeLessThanOrEqual(16385)
   expect(jobAt(0).id).toBe(16641)
   expect(jobHistory()).toHaveLength(50)
+  expect(jobHistory()[0].id - jobHistory()[49].id).toBe(49)
   clearJobs(false)
   expect(jobAt(0)).toBe(job)
   applyJobs([{ ...job, status: "Completed" }], false)

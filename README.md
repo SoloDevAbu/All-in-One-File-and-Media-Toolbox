@@ -1,6 +1,8 @@
 # All-in-One-File-and-Media-Toolbox
 
-A local desktop toolbox for Windows x64 and Apple Silicon. Phase 8.1 includes an optional desktop Drop Zone, batch workflows, reusable presets, local history, offline English OCR, foreground extraction, archive management, bulk renaming, metadata management, file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
+A local desktop toolbox for Windows x64 and Apple Silicon. It includes an optional desktop Drop Zone, batch workflows, reusable presets, local history, offline English OCR, foreground extraction, archive management, bulk renaming, metadata management, file information, checksums, batch image editing, local video, audio, GIF, PDF and document tools. The packaged app works offline without external APIs, uploads, telemetry or CDN assets.
+
+See [release preparation](RELEASE.md), [optional updates](UPDATES.md), [distribution contract](DISTRIBUTION.md) and [readiness](RELEASE_READINESS.md). Only explicitly configured builds can check for updates. Automatic checks are off by default. There is no purchase check on local processing.
 
 ## Use the desktop app
 

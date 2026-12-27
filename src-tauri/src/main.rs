@@ -16,6 +16,7 @@ mod discovery;
 mod file_views;
 mod pdf_bridge;
 mod updates;
+mod upgrades;
 mod vision_bridge;
 use discovery::{Discovery, Selection};
 use std::{
@@ -727,6 +728,8 @@ fn main() {
         return;
     }
     let builder = desktop::install(tauri::Builder::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(upgrades::Session::default())
         .manage(pdf_bridge::Views::default())
         .manage(file_views::Views::default())
         .register_uri_scheme_protocol("pdfview", |context, request| {
@@ -898,6 +901,7 @@ fn main() {
             read_inputs,
             release_inputs,
             automation::automation,
+            upgrades::upgrade,
             read_jobs,
             preview,
             stop_preview,
@@ -973,6 +977,7 @@ fn main() {
         read_inputs,
         release_inputs,
         automation::automation,
+        upgrades::upgrade,
         read_jobs,
         preview,
         stop_preview,
