@@ -1,14 +1,19 @@
 """Gather checked codec sources and relink recipes. Never package credentials or user data."""
+import json
 import os
 from pathlib import Path
 import re
 import shutil
 import sys
 from urllib.request import urlopen
-from release import ROOT, HOST, require, sha
+from release import ROOT, HOST, REPORT, require, sha, dump
 
 
 def build(folder):
+    require(not folder.exists() or not any(folder.iterdir()), "Use an empty kit directory")
+    installed = json.loads((REPORT / "installed.json").read_text())["runtime"]
+    runtime = HOST / "runtime"
+    require(installed == {p.name: sha(p) for p in runtime.iterdir()}, "Runtime no longer matches installer")
     scripts = ROOT / "scripts"
     dest = folder / "scripts"
     dest.mkdir(parents=True, exist_ok=True)
@@ -32,8 +37,20 @@ def build(folder):
             with urlopen(url, timeout=90) as response, path.open("wb") as f:
                 shutil.copyfileobj(response, f)
         require(sha(path) == digest, "Source digest mismatch for " + name)
-    for name in ("BUILD.txt", "media-packages.txt", "FFmpeg-LGPL.txt"):
-        shutil.copyfile(HOST / "runtime" / name, folder / name)
+    for name in ("BUILD.txt", "media-packages.txt", "media-origins.txt", "FFmpeg-LGPL.txt"):
+        require(name in installed, f"Missing media evidence {name}")
+    for name in installed:
+        if name.endswith(".txt"):
+            shutil.copyfile(runtime / name, folder / name)
+    for name in ("installed.json", "target.cdx.json"):
+        shutil.copyfile(REPORT / name, folder / name)
+    dump(folder / "archives.json", [{"file": n, "url": u, "sha256": d} for n, u, d in archives])
+    # Never equate an upstream Apple encoder tarball with an MSYS2 build.
+    unresolved = [line for line in (folder / "media-packages.txt").read_text().splitlines()
+                  if line.startswith(("mingw-", "dav1d "))]
+    require(unresolved, "Missing platform package provenance")
+    dump(folder / "pending-sources.json", unresolved)
+    print("::warning::Corresponding package sources still required for", ", ".join(unresolved))
     shutil.copyfile(ROOT / "docs/RELINKING.md", folder / "README.md")
     (folder / "SHA256SUMS").write_text("".join(
         f"{sha(file)}  {file.relative_to(folder).as_posix()}\n"
@@ -41,4 +58,17 @@ def build(folder):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]))
+    folder = Path(sys.argv[1])
+    if sys.argv[2:] == ["--verify"]:
+        listed = {}
+        for line in (folder / "SHA256SUMS").read_text().splitlines():
+            digest, name = line.split("  ", 1)
+            require(name not in listed, "Duplicate checksum")
+            listed[name] = digest
+        actual = {p.relative_to(folder).as_posix(): sha(p) for p in folder.rglob("*")
+                  if p.is_file() and p != folder / "SHA256SUMS"}
+        require(actual == listed, "Missing, extra or modified kit file")
+        pending = json.loads((folder / "pending-sources.json").read_text())
+        require(not pending, f"Missing matching source packages and patches for {pending}")
+    else:
+        build(folder)

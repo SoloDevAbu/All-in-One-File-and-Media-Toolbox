@@ -13,7 +13,11 @@ names.update(("tauri-plugin-autostart", "tauri-plugin-single-instance", "tauri-p
               "global-hotkey", "auto-launch", "tray-icon"))
 names.update("tauri-plugin-updater reqwest minisign-verify native-tls hyper-tls tokio-native-tls osakit security-framework security-framework-sys schannel".split())
 texts = {}
-rows = []
+shadcn = (root.parent / "docs/cargo-notices/shadcn.txt").read_text(encoding="utf8").strip()
+if not shadcn:
+    raise SystemExit("Missing shadcn/ui notice")
+texts[shadcn] = 1
+rows = ["shadcn/ui Button (local adaptation) MIT https://github.com/shadcn-ui/ui [1]"]
 for package in packages:
     name = package["name"]
     if name not in names:

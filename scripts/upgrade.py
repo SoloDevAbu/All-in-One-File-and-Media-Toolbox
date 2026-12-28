@@ -14,25 +14,76 @@ PRIOR = json.loads(Path(__file__).with_name("previous-installers.json").read_tex
 EXT = ".exe" if WIN else ".dmg"
 
 
-def fetch(folder, required):
+def fetch(folder):
+    """Pin bytes while retained. After the published deadline explicitly build from pinned source."""
+    import datetime
     artifact, digest = PRIOR["windows" if WIN else "darwin"]
-    api = f"repos/{PRIOR['repository']}/actions/artifacts/{artifact}"
-    # A 404 after retention cannot be counted as an upgrade pass.
-    info = subprocess.run(["gh", "api", api], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    if info.returncode or json.loads(info.stdout)["expired"]:
-        require(not required, "Supply a retained prior installer and verified digest before candidate validation")
-        print("::warning::Earlier artifact unavailable. Version-to-version upgrade unverified.")
+    archive = os.environ.get("TOOLBOX_PREVIOUS_ARCHIVES")
+    if archive:
+        path = Path(archive) / f"{artifact}.zip"
+    elif datetime.datetime.now(datetime.timezone.utc) >= datetime.datetime.fromisoformat(PRIOR["rebuild_after"]):
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+            print("rebuild=" + PRIOR["commit"], file=output)
         return
-    require(json.loads(info.stdout)["workflow_run"]["head_sha"] == PRIOR["commit"], "Unexpected prior commit")
-    path = folder / "earlier.zip"
-    with path.open("wb") as out:
-        subprocess.run(["gh", "api", api + "/zip"], stdout=out, stderr=subprocess.DEVNULL, check=True)
+    else:
+        api = f"repos/{PRIOR['repository']}/actions/artifacts/{artifact}"
+        info = json.loads(subprocess.check_output(["gh", "api", api], stderr=subprocess.DEVNULL))
+        require(not info["expired"] and info["workflow_run"]["head_sha"] == PRIOR["commit"]
+                and info["id"] == artifact and info["digest"] == "sha256:" + digest,
+                "Unavailable or unexpected previous installer")
+        path = folder / "earlier.zip"
+        with path.open("xb") as out:
+            subprocess.run(["gh", "api", api + "/zip"], stdout=out, stderr=subprocess.DEVNULL, check=True)
+    extract(path, folder, digest)
+    record(folder)
+
+
+def extract(path, folder, digest):
     require(sha(path) == digest, "Previous installer archive digest mismatch")
     with zipfile.ZipFile(path) as z:
         item, = z.infolist()
-        require(item.filename.endswith(EXT) and item.file_size < 500_000_000, "Unexpected archive")
-        with z.open(item) as src, (folder / ("previous" + EXT)).open("wb") as dest:
+        require(item.filename.endswith(EXT) and 0 < item.file_size < 500_000_000, "Unexpected archive")
+        with z.open(item) as src, (folder / ("previous" + EXT)).open("xb") as dest:
             shutil.copyfileobj(src, dest)
+
+
+def rebuild(folder):
+    from release import HOST, ROOT
+    prior = ROOT / "previous-source"
+    target = "x86_64-pc-windows-msvc" if WIN else "aarch64-apple-darwin"
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=prior).decode().strip()
+
+    require(git("rev-parse", "HEAD") == PRIOR["commit"] and
+            git("rev-parse", "HEAD^{tree}") == PRIOR["tree"] and
+            not git("status", "--porcelain", "--ignored"), "Wrong or dirty previous source")
+    require(json.loads((prior / "package.json").read_text())["version"] == PRIOR["version"] != VERSION,
+            "Wrong previous version")
+    # Reuse verified sidecars only while their source and recipes are identical.
+    for name in ("vision", "document-worker", "scripts/build-media.sh", "scripts/build-avif.sh",
+                 "scripts/avif.c", "scripts/mac-codecs.sh", "scripts/apple-media.mk", "scripts/pack-media.py",
+                 "scripts/pdf-runtime.py", "scripts/build-vision.py", "scripts/build-documents.py"):
+        require(git("rev-parse", "HEAD:" + name) == subprocess.check_output(
+            ["git", "rev-parse", "HEAD:" + name], cwd=ROOT).decode().strip(),
+            "Rebuild previous sidecars independently after changes to " + name)
+    runtime = prior / "src-tauri/runtime"
+    shutil.copytree(HOST / "runtime", runtime)
+    pnpm = shutil.which("pnpm")
+    subprocess.run([pnpm, "install", "--frozen-lockfile"], cwd=prior, check=True)
+    # Restore the original frontend notices and build the actual 0.1.0 app and installer.
+    subprocess.run([sys.executable, "scripts/file-notices.py"], cwd=prior, check=True)
+    bundle = "nsis" if WIN else "dmg"
+    subprocess.run([pnpm, "tauri", "build", "--target", target, "--bundles", bundle,
+                    "--config", "src-tauri/media.conf.json", "--", "--locked"], cwd=prior, check=True)
+    installer, = (prior / "src-tauri/target" / target / "release/bundle" / bundle).glob("*" + EXT)
+    shutil.copyfile(installer, folder / ("previous" + EXT))
+    (folder / "rebuilt").touch()
+    record(folder)
+
+
+def record(folder):
+    (folder / "previous.sha256").write_text(sha(folder / ("previous" + EXT)))
 
 
 def run(*args):
@@ -66,6 +117,8 @@ def verify(binary, version):
 
 def exercise(folder, delivered, destination):
     previous = folder / ("previous" + EXT)
+    require(previous.is_file() and sha(previous) == (folder / "previous.sha256").read_text(),
+            "Missing or modified verified predecessor")
     profile = (Path(os.environ["APPDATA"]) if WIN else Path.home() / "Library/Application Support") / ID
     profile.mkdir(parents=True, exist_ok=True)
     markers = {}
@@ -94,9 +147,8 @@ def exercise(folder, delivered, destination):
         # The first install and its architecture check run in desktop.yml.
         remove()
         intact()
-        if previous.exists():
-            run(previous, "/S", f"/D={destination}")
-            verify(binary, PRIOR["version"])
+        run(previous, "/S", f"/D={destination}")
+        verify(binary, PRIOR["version"])
         run(delivered, "/S", "/UPDATER", f"/D={destination}")
         verify(binary, VERSION)
         intact()
@@ -108,16 +160,13 @@ def exercise(folder, delivered, destination):
         app = folder / "File and Media Toolbox.app"
         binary = app / "Contents/MacOS/media-toolbox"
         with mounted(delivered) as current:
-            if previous.exists():
-                with mounted(previous) as prior:
-                    run("ditto", prior, app)
-                verify(binary, PRIOR["version"])
-                # The verifier applies the exact signed .app.tar.gz to this isolated copy.
-                run("cargo", "run", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
-                    "--example", "verify_update", "--", folder / "update.tar.gz", folder / "update.tar.gz.sig",
-                    folder / "test.pub", binary)
-            else:
-                run("ditto", current, app)
+            with mounted(previous) as prior:
+                run("ditto", prior, app)
+            verify(binary, PRIOR["version"])
+            # The verifier applies the exact signed .app.tar.gz to this isolated copy.
+            run("cargo", "run", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
+                "--example", "verify_update", "--", folder / "update.tar.gz", folder / "update.tar.gz.sig",
+                folder / "test.pub", binary)
             verify(binary, VERSION)
             require(sha(binary) == sha(current / "Contents/MacOS/media-toolbox"), "DMG/update mismatch")
             intact()
@@ -126,7 +175,9 @@ def exercise(folder, delivered, destination):
             run("ditto", current, app)
             verify(binary, VERSION)
     intact()
-    result = {"previous_version": PRIOR["version"] if previous.exists() else None,
+    result = {"previous_version": PRIOR["version"],
+              "previous_sha256": sha(previous), "previous_commit": PRIOR["commit"],
+              "previous_origin": "rebuild" if (folder / "rebuilt").exists() else "archive",
               "version": VERSION, "reinstall": True, "profile_markers": len(markers), "sha256": sha(delivered)}
     (REPORT / "upgrade.json").write_text(json.dumps(result))
     print("::notice::Installer lifecycle", result)
@@ -139,7 +190,9 @@ if __name__ == "__main__":
     folder = temp / "compatibility"
     if sys.argv[1] == "fetch":
         folder.mkdir()
-        fetch(folder, sys.argv[2] == "required")
+        fetch(folder)
+    elif sys.argv[1] == "rebuild":
+        rebuild(folder)
     else:
         delivered, = (temp / "delivered").glob("*" + EXT)
         require(sha(delivered) == Path("performance/installer.sha256").read_text().split()[0], "Unverified installer")

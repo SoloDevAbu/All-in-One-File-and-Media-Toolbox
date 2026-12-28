@@ -79,6 +79,15 @@ def check():
 
 def inventory(target):
     """Conservative build inventory includes build and test dependencies."""
+    from redistribution import generate
+    installed = json.loads((ROOT / "performance/components.json").read_text())
+    if TARGETS[target].startswith("windows"):
+        installed["microsoft"] = json.loads((ROOT / "performance/microsoft.json").read_text())
+    dump(REPORT / "installed.json", installed)
+    with tempfile.TemporaryDirectory() as tmp:
+        notices = Path(tmp) / "cargo-NOTICES.txt"
+        selected = generate(target, notices)
+        require(sha(notices) == installed["runtime"][notices.name], "Target notices changed")
     components = {}
     texts = {}
     index = []
@@ -126,6 +135,22 @@ def inventory(target):
         require(file.is_file() and not file.is_symlink(), "Unexpected runtime entry")
         components["file:" + file.name] = {"type": "file", "name": file.name,
             "hashes": [{"alg": "SHA-256", "content": sha(file)}]}
+    require(installed["runtime"] == {p.name: sha(p) for p in runtime.iterdir()},
+            "Runtime changed since installation")
+    selected.extend({"bom-ref": ref, **item} for ref, item in sorted(components.items())
+                    if ref.startswith("npm:"))
+    for file in installed.get("microsoft", []):
+        selected.append({"type": "application" if file["name"].lower().endswith(".exe") else "library",
+                         "name": file["name"], "version": file["version"], "publisher": file["publisher"],
+                         "bom-ref": "microsoft:" + file["name"],
+                         "hashes": [{"alg": "SHA-256", "content": file["sha256"]}]})
+    for path, data in installed["files"].items():
+        selected.append({"type": "file", "name": path, "bom-ref": "installed:" + path,
+                         "hashes": [{"alg": "SHA-256", "content": data["sha256"]}]})
+    dump(REPORT / "target.cdx.json", {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+         "metadata": {"component": {"name": ID, "version": VERSION, "type": "application",
+                                     "description": target + " normal Rust closure, production JS and installed files"}},
+         "components": selected})
     for notice in runtime.glob("*.txt"):
         if "NOTICES" in notice.name or notice.name in ("media-packages.txt","BUILD.txt"):
             shutil.copyfile(notice, REPORT / notice.name)

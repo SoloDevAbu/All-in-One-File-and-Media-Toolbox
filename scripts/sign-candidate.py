@@ -54,9 +54,11 @@ def notarize(item):
 def build(target, output):
     bundle = HOST / "target" / target / "release/bundle"
     require(not bundle.exists(), "Use a fresh private packaging target")
-    tools = (HOST / "runtime")
+    from redistribution import generate
+    tools = HOST / "runtime"
+    generate(target, tools / "cargo-NOTICES.txt")
     for file in ("BUILD.txt", "VISION-NOTICES.txt", "file-NOTICES.txt", "document-NOTICES.txt",
-                 "eng.traineddata", "u2netp.onnx", "media-packages.txt"):
+                 "eng.traineddata", "u2netp.onnx", "media-packages.txt", "media-origins.txt", "FFmpeg-LGPL.txt"):
         require((tools / file).is_file(), f"Missing {file}")
     for file in (ROOT / "docs/media-notices").iterdir():
         shutil.copyfile(file, tools / file.name)

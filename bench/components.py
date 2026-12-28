@@ -1,5 +1,6 @@
 """Attribute installer cost without changing what the size gate measures."""
 
+import hashlib
 import json
 import lzma
 import subprocess
@@ -59,7 +60,8 @@ def measure(bundle, installer=None):
         if path.is_symlink() or not path.is_file():
             continue
         size = path.stat().st_size
-        item = {"bytes": size}
+        with path.open("rb") as stream:
+            item = {"bytes": size, "sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
         if installer is None and size >= 32000:
             item["lzma"] = len(lzma.compress(path.read_bytes(), preset=9))
         parts[path.relative_to(bundle).as_posix()] = item
@@ -79,6 +81,13 @@ def measure(bundle, installer=None):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path("scripts").resolve()))
+    from redistribution import verify_runtime
+
+    bundle = Path(sys.argv[1])
+    runtime = bundle / ("runtime" if len(sys.argv) > 2 else "Contents/Resources/runtime")
+    verified = verify_runtime(runtime)
     result = measure(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else None)
+    result["runtime"] = verified
     Path("performance").mkdir(exist_ok=True)
     Path("performance/components.json").write_text(json.dumps(result, indent=2) + "\n")
