@@ -67,6 +67,16 @@ fn endpoint(value: &str) -> Result<Url> {
     );
     Ok(u)
 }
+pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    if Distribution::configured().is_some() {
+        builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .manage(Session::default())
+    } else {
+        builder
+    }
+}
+
 impl Distribution {
     fn configured() -> Option<Self> {
         if !cfg!(any(

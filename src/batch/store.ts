@@ -149,9 +149,9 @@ const database = () =>
     throw e
   }))
 function removePlan(tx: IDBTransaction, batch: number) {
-  const count = tx.objectStore("history").index("batch").count(batch)
-  count.onsuccess = () => {
-    if (!count.result) tx.objectStore("plans").delete(batch)
+  const remaining = tx.objectStore("history").index("batch").getKey(batch)
+  remaining.onsuccess = () => {
+    if (remaining.result === undefined) tx.objectStore("plans").delete(batch)
   }
 }
 export async function record(jobs: Job[]) {

@@ -76,7 +76,9 @@ pub(super) fn configure(
         }
     }
     let result = (|| -> Result<()> {
-        if tray {
+        // Width, opacity and shortcut edits do not change the native menu.
+        let mut installed = d.menu_favorites.lock().unwrap();
+        if tray && (installed.as_ref() != Some(&favorites) || app.tray_by_id(ID).is_none()) {
             let menu = Menu::new(app)?;
             let add = |key: &str, title: &str| -> Result<()> {
                 let item =
@@ -87,7 +89,7 @@ pub(super) fn configure(
             add("open", "Open Toolbox")?;
             add("toggle", "Show or hide Drop Zone")?;
             add("quick", "Quick processing…")?;
-            for (id, label) in favorites {
+            for (id, label) in &favorites {
                 add(
                     &format!("favorite:{id}"),
                     &format!("★ {}", label.replace('&', "&&")),
@@ -111,6 +113,7 @@ pub(super) fn configure(
                     .menu(&menu)
                     .build(app)?;
             }
+            *installed = Some(favorites);
         }
         if let Some(on) = startup {
             let login = app.autolaunch();
@@ -122,6 +125,7 @@ pub(super) fn configure(
         }
         if !tray {
             app.remove_tray_by_id(ID);
+            *installed = None;
         }
         Ok(())
     })();

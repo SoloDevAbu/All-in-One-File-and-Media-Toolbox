@@ -34,9 +34,9 @@ impl Source {
     }
 }
 #[derive(Serialize, Deserialize)]
-struct Manifest {
-    plan: Plan,
-    sources: Vec<Source>,
+struct Manifest<P = Plan, S = Vec<Source>> {
+    plan: P,
+    sources: S,
     destination: Option<PathBuf>,
     grouped: bool,
 }
@@ -182,8 +182,8 @@ impl Journal {
             serde_json::to_writer(
                 &mut writer,
                 &Manifest {
-                    plan: plan.clone(),
-                    sources: sources.to_vec(),
+                    plan: &plan,
+                    sources: &*sources,
                     destination,
                     grouped,
                 },

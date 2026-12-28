@@ -360,3 +360,18 @@ The full Playwright history test now checks trimming 100,000 records to 1,000. T
 Retain all gates. The updater UI is lazy, checks are opt-in and download allocation occurs only on an explicit install. A signed payload can take up to 400 MiB plus verifier and platform overhead. Profile private installs separately. Record installer bytes after signing and stapling, executable, installed directory, offline WebView2 and update payload independently. Never count a tarred update instead of the DMG.
 
 Linux x64 virtual desktop, 5 cores, release-profile native-smoke, 10,000 inputs, one observation each from 8.2 and 8.3. Startup 1581 → 1482 ms, idle CPU 7.55 → 7.53%, idle tree 575.30 → 574.01 MiB, peak 838.31 → 839.50 MiB, recovery 818.81 → 778.75 MiB, queue 2926 → 3099 ms, p95 170 → 163 ms, scroll 54.98 → 51.22 FPS. The separate panel probe settled 28.61 → 29.48 MiB above its main-window sample. A 100-input run had slower startup (1435 → 1957 ms). These are mixed observations on a virtual display. No supported-platform improvement inferred. See the Phase 8.3 PR for native measurements and gating results.
+
+## Phase 8.4 remediation
+
+Paired single Linux x64 Cloud observations, five visible CPUs, same host, release native-smoke, network-isolated Xvfb, 60-second idle sampling and five recovery cycles. Compared a clean source export of merged #15 (34f7692) with the 8.4 application build. No change to benchmarks or budgets. Timing is noisy. The full media test used software fallback and GPU data was unavailable.
+
+| Inputs and revision | Startup ms | Idle CPU % | Idle MiB | Peak MiB | Recovered MiB | Queue ms | Interaction p95 ms | Scroll FPS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100, 8.3 | 1841 | 7.76 | 529.48 | 718.21 | 708.69 | 390 | 93 | 40.47 |
+| 100, 8.4 | 1484 | 6.91 | 529.70 | 727.48 | 721.39 | 246 | 147 | 49.78 |
+| 10,000, 8.3 | 1694 | 7.02 | 516.21 | 768.86 | 741.35 | 2849 | 207 | 48.05 |
+| 10,000, 8.4 | 1853 | 6.75 | 528.83 | 772.93 | 747.82 | 3130 | 193 | 49.83 |
+
+The panel probe's compact delta rose from 160.24 to 163.64 MiB and settled delta from 29.07 to 40.25 MiB. Panel-only delta fell from 219.60 to 217.18 MiB. Linux lacks the Windows and Apple tray integrations. The mixed results and higher recovery RSS do not establish an overall performance gain. Investigate repeated cycles under Instruments and Windows Performance Recorder. The separate real-file workflow took 0.118 / 0.849 / 7.170 seconds for 100 / 1,000 / 10,000 inputs. The checkpoint serializer borrows the source array and plan. Each publication claim retains its lock and durable flush. History eviction now needs only the first matching batch key.
+
+[PR #15](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/actions/runs/52122101353) Apple M1 virtual had main-to-setup 2743 ms, setup 4 ms, main-to-load 4370 ms and externally measured startup 5537 ms. Post-recovery RSS included 141.75 MiB WebContent, 95.77 MiB desktop and 23.36 MiB networking. Avoid attributing the whole delay to React or the setup callback. Measure WebKit process launch, page loading and first usable frames independently on the same OS. Preserve offline content and the existing readiness definition. For provisioned builds keep update verification enabled. Review [Phase 8.4](https://github.com/SoloDevAbu/All-in-One-File-and-Media-Toolbox/pull/16) per-target results independently.

@@ -26,6 +26,8 @@ pub struct Desktop {
     submitting: Mutex<()>,
     #[cfg(any(windows, target_os = "macos"))]
     keys: Mutex<[String; 4]>,
+    #[cfg(any(windows, target_os = "macos"))]
+    menu_favorites: Mutex<Option<Vec<(String, String)>>>,
 }
 struct Delivery {
     id: u64,

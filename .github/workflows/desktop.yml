@@ -167,6 +167,7 @@ jobs:
           }
       - name: Include redistribution notices and capture build inventory
         run: |
+          python scripts/redistribution.py "${{ matrix.target }}"
           cp docs/media-notices/* src-tauri/runtime/
           cp src-tauri/runtime/BUILD.txt reports/media-build.txt
           ls -l src-tauri/runtime >> reports/media-build.txt
@@ -232,6 +233,7 @@ jobs:
           if ([BitConverter]::ToUInt16($bytes, $offset + 4) -ne 0x8664) { throw "Expected x64" }
           python bench/components.py "$destination" "$($installer.FullName)"
           if ($LASTEXITCODE -ne 0) { throw "Installer inventory failed" }
+          ./scripts/microsoft.ps1 -Installer $installer.FullName -Runtime (Join-Path $destination "runtime")
           $previousPath = $env:PATH
           $env:PATH = "$env:SystemRoot\System32"
           try {
@@ -312,14 +314,24 @@ jobs:
               raise SystemExit("Downloaded installer does not match tested artifact")
           print("Verified delivery", actual)
       - name: Fetch digest-pinned previous installation
+        id: prior
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eo pipefail
-          python scripts/upgrade.py fetch "${{ inputs.candidate && 'required' || 'if-retained' }}" 2>&1 | tee "$RUNNER_TEMP/check.log" || {
+          python scripts/upgrade.py fetch 2>&1 | tee "$RUNNER_TEMP/check.log" || {
             tail -8 "$RUNNER_TEMP/check.log" | cut -c1-500 | sed 's/^/::error::/'
             exit 1
           }
+      - uses: actions/checkout@v6
+        if: steps.prior.outputs.rebuild
+        with:
+          ref: ${{ steps.prior.outputs.rebuild }}
+          path: previous-source
+          persist-credentials: false
+      - name: Rebuild pinned 0.1.0 after retention
+        if: steps.prior.outputs.rebuild
+        run: python scripts/upgrade.py rebuild
       - name: Verify temporary signatures and inventory the actual candidate
         run: |
           set -eo pipefail

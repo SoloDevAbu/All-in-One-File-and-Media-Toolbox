@@ -14,6 +14,7 @@ mod automation;
 mod desktop;
 mod discovery;
 mod file_views;
+mod notices;
 mod pdf_bridge;
 mod updates;
 mod upgrades;
@@ -727,9 +728,7 @@ fn main() {
         }
         return;
     }
-    let builder = desktop::install(tauri::Builder::default())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(upgrades::Session::default())
+    let builder = upgrades::install(desktop::install(tauri::Builder::default()))
         .manage(pdf_bridge::Views::default())
         .manage(file_views::Views::default())
         .register_uri_scheme_protocol("pdfview", |context, request| {
@@ -882,6 +881,8 @@ fn main() {
         .invoke_handler(desktop::scoped(tauri::generate_handler![
             desktop::desktop,
             desktop::panel,
+            notices::license_files,
+            notices::license_text,
             vision_bridge::vision,
             vision_bridge::vision_paste,
             file_views::rename_preview,
@@ -958,6 +959,8 @@ fn main() {
     let builder = builder.invoke_handler(desktop::scoped(tauri::generate_handler![
         desktop::desktop,
         desktop::panel,
+        notices::license_files,
+        notices::license_text,
         vision_bridge::vision,
         vision_bridge::vision_paste,
         file_views::rename_preview,

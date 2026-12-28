@@ -46,6 +46,7 @@ import { clearPreviews, releasePreview } from "./previews"
 import { watchIdle } from "./memory"
 
 const SoftwareUpdates = lazy(() => import("./desktop/Updates"))
+const Licenses = lazy(() => import("./desktop/Licenses"))
 const loadDesk = () => import("./desktop/controller")
 const loadSettings = () => import("./desktop/Preferences")
 const DesktopPreferences = lazy(loadSettings)
@@ -976,6 +977,7 @@ export default function App() {
                 <Suspense fallback={null}>
                   <DesktopPreferences />
                   {desktop && <SoftwareUpdates />}
+                  {desktop && <Licenses />}
                 </Suspense>
               </>
             ) : (
