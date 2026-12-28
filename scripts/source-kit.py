@@ -7,6 +7,7 @@ import shutil
 import sys
 from urllib.request import urlopen
 from release import ROOT, HOST, REPORT, require, sha, dump
+from package_sources import collect, mpl_sources
 
 
 def build(folder):
@@ -44,13 +45,13 @@ def build(folder):
             shutil.copyfile(runtime / name, folder / name)
     for name in ("installed.json", "target.cdx.json"):
         shutil.copyfile(REPORT / name, folder / name)
+    mpl_sources(json.loads((folder / "target.cdx.json").read_text(encoding="utf8")), folder / "mpl")
     dump(folder / "archives.json", [{"file": n, "url": u, "sha256": d} for n, u, d in archives])
     # Never equate an upstream Apple encoder tarball with an MSYS2 build.
-    unresolved = [line for line in (folder / "media-packages.txt").read_text().splitlines()
-                  if line.startswith(("mingw-", "dav1d "))]
-    require(unresolved, "Missing platform package provenance")
+    unresolved = collect(runtime, folder / "packages", downloads)
     dump(folder / "pending-sources.json", unresolved)
-    print("::warning::Corresponding package sources still required for", ", ".join(unresolved))
+    if unresolved:
+        print("::warning::Corresponding package sources still required for", ", ".join(unresolved))
     shutil.copyfile(ROOT / "docs/RELINKING.md", folder / "README.md")
     (folder / "SHA256SUMS").write_text("".join(
         f"{sha(file)}  {file.relative_to(folder).as_posix()}\n"

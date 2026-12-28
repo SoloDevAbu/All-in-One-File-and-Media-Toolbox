@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 import release
 import redistribution
+import package_sources
 import upgrade
 import zipfile
 
@@ -39,6 +40,28 @@ class PolicyTests(unittest.TestCase):
                 (stage / "cargo-NOTICES.txt").write_bytes(b"")
                 with self.assertRaisesRegex(ValueError, "Missing cargo"):
                     redistribution.verify_runtime(installed)
+
+    def test_platform_sources_are_revision_specific(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            package = "mingw-w64-ucrt-x86_64-lame 4.1-1"
+            (root / "media-packages.txt").write_text(package + "\nunknown 1.0-1\n")
+            pending = package_sources.collect(root, root / "missing", root)
+            self.assertEqual(len(pending), 3)
+            self.assertIn("unreviewed revision", pending[-1])
+            (root / "lame-4.1.tar.gz").write_bytes(b"not the package source")
+            with self.assertRaisesRegex(ValueError, "Wrong source"):
+                package_sources.collect(root, root / "changed", root)
+            (root / "mingw.tgz").write_bytes(b"modified recipes")
+            with self.assertRaisesRegex(ValueError, "Unverified MSYS2"):
+                package_sources.collect(root, root / "wrong-recipes", root)
+
+    def test_npm_source_integrity(self):
+        version = json.loads((release.ROOT / "node_modules/react/package.json").read_text())["version"]
+        source = redistribution.npm_source("react", version)
+        self.assertEqual(len(source["hashes"][0]["content"]), 128)
+        with self.assertRaises(ValueError):
+            redistribution.npm_source("react", "0.0.0-unknown")
 
     def test_semver(self):
         for version in ["01.0.2", "0.1", "1.2.3-beta", "0.0.0", "1.2.65536", "v1.0.0", "1.2.3+extra"]:

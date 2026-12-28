@@ -1,5 +1,7 @@
 """Target-specific normal dependency closure. Keep build tools in the separate audit SBOM."""
+import base64
 import json
+import re
 from pathlib import Path
 import subprocess
 import tomllib
@@ -12,13 +14,32 @@ REQUIRED = ("file-NOTICES.txt", "cargo-NOTICES.txt", "document-NOTICES.txt",
 NOTICES = ROOT / "docs/cargo-notices"
 
 
+def npm_source(name, version):
+    # This repository pins pnpm 11. Reject unfamiliar resolution formats.
+    lock = (ROOT / "pnpm-lock.yaml").read_text()
+    key = re.escape(name + "@" + version)
+    matches = re.findall(r"^  '?" + key + r"'?:\n    resolution: \{integrity: sha512-([^}]+)\}$", lock, re.M)
+    require(len(matches) == 1, f"Missing or ambiguous npm integrity for {name}@{version}")
+    digest = base64.b64decode(matches[0], validate=True)
+    require(len(digest) == 64, "Wrong npm digest length")
+    url = f"https://registry.npmjs.org/{name}/-/{name.split('/')[-1]}-{version}.tgz"
+    return {"externalReferences": [{"type": "distribution", "url": url}],
+            "hashes": [{"alg": "SHA-512", "content": digest.hex()}]}
+
+
+def cargo_expression(value):
+    # Older manifests use a slash to express a choice of licenses.
+    return re.sub(r"\s*/\s*", " OR ", value)
+
+
 def packages(target):
     result = {}
     for root in (HOST, ROOT / "document-worker"):
         def cargo(*args):
             return subprocess.check_output(["cargo", *args, "--locked"], cwd=root).decode()
 
-        tree = cargo("tree", "--target", target, "--edges", "normal,no-proc-macro",
+        features = ["--features", "custom-protocol"] if root == HOST else []
+        tree = cargo("tree", *features, "--target", target, "--edges", "normal,no-proc-macro",
                      "--prefix", "none", "--format", "{p}")
         needed = {" ".join(line.split()[:2]) for line in tree.splitlines()}
         lock = tomllib.loads((root / "Cargo.lock").read_text())["package"]
@@ -68,7 +89,7 @@ def generate(target, destination):
                            "hashes": [{"alg": "SHA-256", "content": digest}],
                            "externalReferences": [{"type": "distribution", "url": url}],
                            "properties": [{"name": "toolbox:consumers", "value": ",".join(users)}],
-                           **({"licenses": [{"expression": item["license"]}]} if item["license"] else {})})
+                           **({"licenses": [{"expression": cargo_expression(item["license"])}]} if item["license"] else {})})
     require(components, "Empty target graph")
     with destination.open("w", encoding="utf8", newline="\n") as out:
         print(target, "Rust dependencies. Unmodified crate sources available at the URLs below.", file=out)
@@ -76,6 +97,38 @@ def generate(target, destination):
         for text, number in texts.items():
             print(f"\n[{number}]\n{text}", file=out)
     return components
+
+
+def native_components(target, runtime):
+    """Describe the engines behind the file hashes, including statically linked workers."""
+    result = []
+
+    def add(name, version, license_id=None, kind="library", reference=None):
+        item = {"bom-ref": "native:" + name, "type": kind, "name": name, "version": version}
+        if license_id:
+            item["licenses"] = [{"expression": license_id}]
+        if reference:
+            item["externalReferences"] = [{"type": "distribution", "url": reference["url"],
+                "hashes": [{"alg": "SHA-256", "content": reference["sha256"]}]}]
+        result.append(item)
+
+    windows = TARGETS[target].startswith("windows")
+    if windows:
+        pdf = json.loads((runtime / "pdfium-pypdfium2_raw-version.json").read_text())
+        add("PDFium", ".".join(str(pdf[k]) for k in ("major", "minor", "build", "patch")), "BSD-3-Clause")
+    add("FFmpeg", "8.1.4", "LGPL-2.1-or-later")
+    add("libavif", "1.4.2", "BSD-2-Clause")
+    add("Tesseract", "5.5.2", "Apache-2.0")
+    add("Leptonica", "1.86.0", "BSD-2-Clause")
+    add("ONNX Runtime", "1.23.2", "MIT")
+    for file, license_id in (("eng.traineddata", "Apache-2.0"), ("u2netp.onnx", None)):
+        add(file, "sha256:" + sha(runtime / file), license_id, "file")
+    # Keep a missing license explicit for unclear terms, including model weights.
+    pins = json.loads((ROOT / "scripts/platform-sources.json").read_text())["packages"]
+    for package in (runtime / "media-packages.txt").read_text().splitlines():
+        name, version = package.split()
+        add(name, version, reference=pins.get(package))
+    return result
 
 
 def verify_runtime(installed):
@@ -94,5 +147,9 @@ def verify_runtime(installed):
 
 
 if __name__ == "__main__":
-    import sys
-    generate(sys.argv[1], HOST / "runtime/cargo-NOTICES.txt")
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("target", choices=TARGETS)
+    parser.add_argument("--output", type=Path, default=HOST / "runtime/cargo-NOTICES.txt")
+    args = parser.parse_args()
+    generate(args.target, args.output)

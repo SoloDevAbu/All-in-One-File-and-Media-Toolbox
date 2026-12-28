@@ -79,7 +79,7 @@ def check():
 
 def inventory(target):
     """Conservative build inventory includes build and test dependencies."""
-    from redistribution import generate
+    from redistribution import cargo_expression, generate, native_components, npm_source
     installed = json.loads((ROOT / "performance/components.json").read_text())
     if TARGETS[target].startswith("windows"):
         installed["microsoft"] = json.loads((ROOT / "performance/microsoft.json").read_text())
@@ -116,7 +116,7 @@ def inventory(target):
             k = p["name"], p["version"]
             entry = {"type": "library", "name": k[0], "version": k[1]}
             if lookup.get(k):
-                entry["licenses"] = [{"expression": lookup[k]}]
+                entry["licenses"] = [{"expression": cargo_expression(lookup[k])}]
             if "checksum" in p:
                 entry["hashes"] = [{"alg": "SHA-256", "content": p["checksum"]}]
             components["cargo:" + "@".join(k)] = entry
@@ -129,7 +129,8 @@ def inventory(target):
         for p in packages:
             for version in p["versions"]:
                 components["npm:" + p["name"] + "@" + version] = dict(
-                    type="library", name=p["name"], version=version, licenses=[{"expression": license_id}])
+                    type="library", name=p["name"], version=version, licenses=[{"expression": license_id}],
+                    **npm_source(p["name"], version))
     runtime = HOST / "runtime"
     for file in sorted(runtime.iterdir()):
         require(file.is_file() and not file.is_symlink(), "Unexpected runtime entry")
@@ -137,8 +138,10 @@ def inventory(target):
             "hashes": [{"alg": "SHA-256", "content": sha(file)}]}
     require(installed["runtime"] == {p.name: sha(p) for p in runtime.iterdir()},
             "Runtime changed since installation")
+    selected.extend(native_components(target, runtime))
     selected.extend({"bom-ref": ref, **item} for ref, item in sorted(components.items())
-                    if ref.startswith("npm:"))
+                    if ref.startswith("npm:") and item["name"] not in {
+                        "@fontsource-variable/inter", "@types/react", "@types/react-dom", "csstype"})
     for file in installed.get("microsoft", []):
         selected.append({"type": "application" if file["name"].lower().endswith(".exe") else "library",
                          "name": file["name"], "version": file["version"], "publisher": file["publisher"],

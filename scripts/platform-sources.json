@@ -1,0 +1,65 @@
+{
+  "recipes": {
+    "url": "https://codeload.github.com/msys2/MINGW-packages/tar.gz/c15b95b2de5c3a1cc70eb3cb7ec1e2e344a74394",
+    "commit": "c15b95b2de5c3a1cc70eb3cb7ec1e2e344a74394",
+    "sha256": "cc2c019019078a952dafd9e73c27e7c41355930dd5744ce6b0d018e1b8817b04"
+  },
+  "packages": {
+    "mingw-w64-ucrt-x86_64-dav1d 1.6.0-1": {
+      "directory": "mingw-w64-dav1d",
+      "recipe_sha256": "3c1c9c227f06c87e809186618c949b9eb5783123720fd509fd4cf78094bbd174",
+      "archive": "dav1d-1.6.0.tar.xz",
+      "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz",
+      "sha256": "bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7"
+    },
+    "mingw-w64-ucrt-x86_64-lame 4.1-1": {
+      "directory": "mingw-w64-lame",
+      "recipe_sha256": "4b70f04905940b94f8fee33f0fdd46e6ee8d8064ba0c6afc81cd82ffae5d4733",
+      "archive": "lame-4.1.tar.gz",
+      "url": "https://downloads.sourceforge.net/lame/lame-4.1.tar.gz",
+      "sha256": "9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11"
+    },
+    "mingw-w64-ucrt-x86_64-libvpx 1.17.0-1": {
+      "directory": "mingw-w64-libvpx",
+      "recipe_sha256": "c2ec8ceb6865c1e945ccf6523864a2dc6e4eb2b4ed6828bc9642876a38b242be",
+      "archive": "libvpx-1.17.0.tar.gz",
+      "url": "https://github.com/webmproject/libvpx/archive/v1.17.0/libvpx-1.17.0.tar.gz",
+      "sha256": "1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a"
+    },
+    "mingw-w64-ucrt-x86_64-mpg123 1.34.1-1": {
+      "directory": "mingw-w64-mpg123",
+      "recipe_sha256": "4e295384858b7b5e77cec417175ec49bea40f74d227cf5e139d01cb6c7f6791d",
+      "archive": "mpg123-1.34.1.tar.bz2",
+      "url": "https://sourceforge.net/projects/mpg123/files/mpg123/1.34.1/mpg123-1.34.1.tar.bz2",
+      "sha256": "e96ff1978a60511fa2e23c06bcd056d81f57e2a11de7d3dcbbaca71975fcb0ad"
+    },
+    "mingw-w64-ucrt-x86_64-opus 1.6.1-2": {
+      "directory": "mingw-w64-opus",
+      "recipe_sha256": "353a2252d262274fde5012378b1ec2d31b2c6888e797ff40076a2473589d6d60",
+      "archive": "opus-1.6.1.tar.gz",
+      "url": "https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz",
+      "sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"
+    },
+    "mingw-w64-ucrt-x86_64-libwinpthread 14.0.0.r861.g1ab7bf398-1": {
+      "directory": "mingw-w64-winpthreads",
+      "recipe_sha256": "8eb2d480ae25d8d8e006e19c6fdcf7fee06bd1bbb5baed41ff064395cc485ff9",
+      "archive": "mingw-w64-1ab7bf398d6e72d16186026ec47b37768bfe57eb.tar.gz",
+      "url": "https://codeload.github.com/mingw-w64/mingw-w64/tar.gz/1ab7bf398d6e72d16186026ec47b37768bfe57eb",
+      "sha256": "87f8ac3a4f7e9fb0ac9657b5cce267b6dda00a49808fbca00c5836f209c79762",
+      "commit": "1ab7bf398d6e72d16186026ec47b37768bfe57eb"
+    },
+    "mingw-w64-ucrt-x86_64-zlib 1.4-4": {
+      "directory": "mingw-w64-zlib",
+      "recipe_sha256": "4abe847534e67066cefafd897aac178f81c2e6a1609e7d6288b922d02b069420",
+      "archive": "zlib-1.4.tar.xz",
+      "url": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz",
+      "sha256": "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c"
+    },
+    "dav1d 1.6.0": {
+      "directory": "homebrew-dav1d",
+      "url": "https://code.videolan.org/videolan/dav1d/-/archive/1.6.0/dav1d-1.6.0.tar.bz2",
+      "archive": "dav1d-1.6.0.tar.bz2",
+      "sha256": "5df52713ac44bb3465aa423ff6000974a783ff09d6b0bff4099488ea30bdc061"
+    }
+  }
+}
