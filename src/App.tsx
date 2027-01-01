@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useMemo,
+  useLayoutEffect,
   useCallback,
   useSyncExternalStore,
   useEffect,
@@ -11,11 +12,9 @@ import {
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import {
-  ArrowUpRight,
   PanelsTopLeft,
   ArrowLeft,
   LayoutGrid,
-  Layers3,
   PanelLeft,
   ListVideo,
   History,
@@ -40,6 +39,7 @@ import {
   type Options,
   type Info,
 } from "./model"
+import { ToolCatalog } from "./ToolCatalog"
 import { Preferences, DropZone } from "./Workspace"
 import { drainJobs, subscribe, jobCount, jobError, clearJobs } from "./jobs"
 import { clearPreviews, releasePreview } from "./previews"
@@ -105,6 +105,23 @@ type Page =
   | "Processing Queue"
   | Tool
   | number
+const categoryCounts = categories.map(
+  (_, index) => tools.filter((t) => t.category === index).length,
+)
+type Origin = {
+  page: number | "Dashboard"
+  query: string
+  top: number
+  tool: Tool
+}
+function Loading() {
+  return (
+    <p className="loading" role="status">
+      Opening workspace…
+    </p>
+  )
+}
+
 type Input = Info & { selected: boolean }
 export function mergeFiles(current: Input[], incoming: Info[]) {
   const map = new Map(current.map((f) => [f.path, f]))
@@ -140,6 +157,12 @@ export default function App() {
   const [recipe, setRecipe] = useState<import("./batch/Studio").Draft>()
   const [page, setPage] = useState<Page>("Dashboard")
   const [query, setQuery] = useState("")
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [origin, setOrigin] = useState<Origin>()
+  const restore = useRef<Origin | undefined>(undefined)
+  const beforeSearch = useRef<
+    { top: number; control?: HTMLElement } | undefined
+  >(undefined)
   const [filter, setFilter] = useState("")
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900)
   const [drag, setDrag] = useState(false)
@@ -147,6 +170,7 @@ export default function App() {
   const historyError = useSyncExternalStore(subscribe, jobError)
   const [discovering, setDiscovering] = useState(false)
   const generation = useRef(0)
+  const releases = useRef(new Set<Promise<void>>())
   const [settings, change, settingsError] = useLocal(
     "settings.v1",
     defaults,
@@ -164,15 +188,16 @@ export default function App() {
   const isCategory = typeof page === "number"
   const searching = !!query.trim()
   const ThemeIcon = { Light: Sun, Dark: Moon, System: Monitor }[settings.theme]
-  const available = useMemo(
-    () =>
-      searching
-        ? tools.filter((t) => matches(query, t))
-        : isCategory
-          ? tools.filter((t) => t.category === page)
-          : tools,
-    [query, page, searching, isCategory],
-  )
+  const available = useMemo(() => {
+    if (!searching)
+      return isCategory ? tools.filter((t) => t.category === page) : tools
+    const phrase = query.trim().toLowerCase()
+    const rank = (t: (typeof tools)[number]) =>
+      Number(t.title.toLowerCase().includes(phrase))
+    return tools
+      .filter((t) => matches(phrase, t))
+      .sort((a, b) => rank(b) - rank(a))
+  }, [query, page, searching, isCategory])
   const later = useMemo(
     () =>
       searching
@@ -183,11 +208,64 @@ export default function App() {
     [query, page, searching, isCategory],
   )
   const go = useCallback((next: Page) => {
+    beforeSearch.current = undefined
+    setOrigin(undefined)
     setError("")
     setPage(next)
     setQuery("")
     main.current?.scrollTo?.(0, 0)
   }, [])
+  const open = useCallback(
+    (id: Tool) => {
+      const previous: Origin = {
+        page: typeof page === "number" ? page : "Dashboard",
+        query,
+        top: main.current?.scrollTop ?? 0,
+        tool: id,
+      }
+      go(id)
+      setOrigin(previous)
+    },
+    [go, page, query],
+  )
+
+  function back() {
+    if (!origin) return go("Dashboard")
+    restore.current = origin
+    go(origin.page)
+    setQuery(origin.query)
+  }
+
+  // Restore the opener after the keyed catalog is mounted. The grid can reflow
+  // when a window is resized or files are added while using a tool.
+  const previousPage = useRef(page)
+  useLayoutEffect(() => {
+    const root = main.current
+    if (!root) return
+    const last = restore.current
+    if (last) {
+      restore.current = undefined
+      root.scrollTop = last.top
+      const card = root.querySelector<HTMLButtonElement>(
+        '[data-tool="' + last.tool + '"]',
+      )
+      card?.focus({ preventScroll: true })
+      card?.scrollIntoView?.({ block: "nearest" })
+    } else if (
+      !searching &&
+      (previousPage.current !== page || (origin && !beforeSearch.current))
+    ) {
+      root.scrollTop = 0
+      root.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true })
+    } else if (!searching && beforeSearch.current) {
+      const { top, control } = beforeSearch.current
+      beforeSearch.current = undefined
+      root.scrollTop = top
+      if (control?.isConnected) control.focus({ preventScroll: true })
+    }
+    previousPage.current = page
+  }, [page, searching, origin])
+
   // React.lazy can still suspend the first render after a successful import.
   // Install the resolved component as soon as the picker or discovery starts.
   const [FilesPanel, setFilesPanel] =
@@ -208,7 +286,11 @@ export default function App() {
       prepareList()
       setFiles((old) => mergeFiles(old, incoming))
       setQuery("")
-      setPage((p) => (tools.some((t) => t.id === p) ? p : "Dashboard"))
+      setPage((p) =>
+        typeof p === "number" || tools.some((t) => t.id === p)
+          ? p
+          : "Dashboard",
+      )
     }
     setError(errors.join(" · "))
     setDrag(false)
@@ -280,8 +362,14 @@ export default function App() {
   useEffect(() => {
     if (folder.current) folder.current.setAttribute("webkitdirectory", "")
     const shortcut = (e: KeyboardEvent) => {
+      if (e.isComposing) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
+        if (main.current?.contains(document.activeElement))
+          beforeSearch.current = {
+            top: main.current.scrollTop,
+            control: document.activeElement as HTMLElement,
+          }
         search.current?.focus()
         search.current?.select()
       }
@@ -293,7 +381,15 @@ export default function App() {
         e.preventDefault()
         go(e.key.toLowerCase() === "q" ? "Processing Queue" : "batch")
       }
-      if (e.key === "Escape") setQuery("")
+      if (e.key === "Escape") {
+        if (!search.current?.value.trim() && beforeSearch.current?.control) {
+          beforeSearch.current.control.focus()
+          beforeSearch.current = undefined
+        }
+        setQuery("")
+        if (!beforeSearch.current?.control && search.current?.value)
+          search.current.focus()
+      }
     }
     window.addEventListener("keydown", shortcut)
     const listeners = desktop
@@ -362,15 +458,29 @@ export default function App() {
       clearPreviews()
     } else releasePreview(path)
     setFiles((old) => (path ? old.filter((f) => f.path !== path) : []))
-    if (desktop) invoke("release_inputs", { path: path ?? null }).catch(fail)
+    if (desktop) {
+      const pending = releases.current
+      const release = invoke<void>("release_inputs", {
+        path: path ?? null,
+      }).catch(fail)
+      pending.add(release)
+      void release.then(() => pending.delete(release))
+    }
   }
-  function pick(isFolder: boolean, recursive = false) {
-    if (desktop) prepareList()
-    if (desktop)
-      invoke<boolean>("choose_inputs", { folder: isFolder, recursive })
-        .then((found) => found && void discover())
-        .catch(fail)
-    else (isFolder ? folder : browse).current?.click()
+  async function pick(isFolder: boolean, recursive = false) {
+    if (!desktop) return (isFolder ? folder : browse).current?.click()
+    prepareList()
+    try {
+      // Native cleanup runs on a worker and can reset discovery. Let the UI
+      // clear immediately, but never register a new picker result ahead of it.
+      if (releases.current.size) await Promise.all(releases.current)
+      if (
+        await invoke<boolean>("choose_inputs", { folder: isFolder, recursive })
+      )
+        await discover()
+    } catch (e) {
+      fail(e)
+    }
   }
   const destination = {
     directory,
@@ -425,11 +535,27 @@ export default function App() {
         key={p}
         title={label}
         aria-label={label}
-        aria-current={!searching && page === p ? "page" : undefined}
-        onClick={() => go(p)}
+        aria-current={
+          searching
+            ? undefined
+            : page === p
+              ? "page"
+              : tool?.category === p
+                ? "location"
+                : undefined
+        }
+        onClick={() => {
+          if (p === "Dashboard") setFavoritesOnly(false)
+          go(p)
+        }}
       >
         <Icon />
         <span>{label}</span>
+        {typeof p === "number" && (
+          <span className="categoryCount" aria-hidden>
+            {categoryCounts[p]}
+          </span>
+        )}
         {p === "Processing Queue" && <QueueBadge />}
       </button>
     )
@@ -449,32 +575,27 @@ export default function App() {
       ),
     )
 
-  // Discovery and selection updates don't change the catalog. Don't retain
-  // a dashboard tree while a workspace is open.
-  const toolCards = useMemo(
-    () =>
-      searching || isHome || isCategory ? (
-        <div className="cards">
-          {available.map((t) => (
-            <button key={t.id} className="card" onClick={() => go(t.id)}>
-              <div className={"tile " + t.color}>
-                <t.icon />
-              </div>
-              <ArrowUpRight className="arrow" />
-              <h3>{t.title}</h3>
-              <p>{t.description}</p>
-            </button>
-          ))}
-        </div>
-      ) : null,
-    [available, go, searching, isHome, isCategory],
+  const toolCards = (searching || isHome || isCategory) && (
+    <ToolCatalog
+      items={available}
+      open={open}
+      searching={searching}
+      heading={
+        searching
+          ? "Search results"
+          : files.length
+            ? "Choose a tool"
+            : "Available tools"
+      }
+      favoritesOnly={!searching && isHome && favoritesOnly}
+      filter={!searching && isHome ? setFavoritesOnly : undefined}
+    />
   )
 
   const editing = tool && (tool.category !== 6 || tool.id === "rename")
   const historyPage = page === "Processing History"
   useEffect(() => {
     if (searching) {
-      main.current?.scrollTo?.(0, 0)
       document
         .querySelectorAll("main audio, main video")
         .forEach((el) => (el as HTMLMediaElement).pause())
@@ -500,12 +621,10 @@ export default function App() {
     >
       <aside>
         <div className="brand">
-          <div>
-            <Layers3 />
-          </div>
+          <span className="brandMark" aria-hidden />
           <span>Toolbox</span>
         </div>
-        <nav>
+        <nav aria-label="Tools">
           {nav("Dashboard", "Dashboard", LayoutGrid)}
           {nav("Processing Queue", "Processing Queue", ListVideo)}
           <div className="navLabel">Tool categories</div>
@@ -517,6 +636,9 @@ export default function App() {
                 aria-label="Filter categories"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setFilter("")
+                }}
               />
               {filter && (
                 <button title="Clear filter" onClick={() => setFilter("")}>
@@ -558,17 +680,39 @@ export default function App() {
           <div className="search">
             <Search />
             <input
+              onBlur={() => {
+                if (!searching) beforeSearch.current = undefined
+              }}
+              aria-keyshortcuts="Control+k Meta+k"
               ref={search}
               aria-label="Search all tools"
-              placeholder="Search all tools..."
+              placeholder="Search all tools…"
               value={query}
               onChange={(e) => {
+                if (
+                  !searching &&
+                  e.target.value.trim() &&
+                  !beforeSearch.current
+                )
+                  beforeSearch.current = { top: main.current?.scrollTop ?? 0 }
                 setQuery(e.target.value)
-                main.current?.scrollTo?.(0, 0)
+                if (e.target.value.trim()) main.current?.scrollTo?.(0, 0)
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && searching && available.length)
-                  go(available[0].id)
+                if (
+                  e.nativeEvent.isComposing ||
+                  !searching ||
+                  !available.length
+                )
+                  return
+                if (e.key === "Enter" && !e.ctrlKey && !e.metaKey)
+                  open(available[0].id)
+                if (e.key === "ArrowDown") {
+                  e.preventDefault()
+                  main.current
+                    ?.querySelector<HTMLButtonElement>(".card")
+                    ?.focus()
+                }
               }}
             />
             {query ? (
@@ -587,7 +731,7 @@ export default function App() {
           </div>
           <div className="offline push">
             <ShieldCheck />
-            100% offline
+            Offline processing
           </div>
           {desktop && (
             <button
@@ -629,48 +773,62 @@ export default function App() {
         </header>
         <main ref={main}>
           {searching && (
-            <section className="content" aria-label="Tool search">
-              <div className="row heading">
-                <h1>Search results</h1>
-                <small role="status">
-                  {available.length} {available.length === 1 ? "tool" : "tools"}
-                </small>
-              </div>
+            <section className="content searchResults" aria-label="Tool search">
               {available.length ? (
                 toolCards
               ) : (
-                <div className="empty searchEmpty">
-                  <Search aria-hidden />
-                  <h2>No matching tools</h2>
-                  <p>Try a format like PDF or an action like compress.</p>
-                  <button
-                    className="secondary"
-                    onClick={() => {
-                      setQuery("")
-                      search.current?.focus()
-                    }}
-                  >
-                    Clear search
-                  </button>
-                </div>
+                <>
+                  <h1>Search results</h1>
+                  <div className="empty" role="status">
+                    <Search aria-hidden />
+                    <h2>No matching tools</h2>
+                    <p>Try a format like PDF or an action like compress.</p>
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        setQuery("")
+                        search.current?.focus()
+                      }}
+                    >
+                      Clear search
+                    </button>
+                  </div>
+                </>
               )}
             </section>
           )}
           <div
-            className={editing ? "content editing" : "content"}
+            className={
+              editing
+                ? "content editing"
+                : page === "Settings"
+                  ? "content preferences"
+                  : "content"
+            }
             key={page}
             hidden={searching}
           >
             <div className="row heading">
               {!searching && tool && (
                 <button
-                  title="Back to dashboard"
-                  onClick={() => go("Dashboard")}
+                  title={
+                    origin?.query
+                      ? "Back to search results"
+                      : typeof origin?.page === "number"
+                        ? "Back to " + categories[origin.page].name
+                        : "Back to dashboard"
+                  }
+                  onClick={back}
                 >
                   <ArrowLeft />
                 </button>
               )}
-              <h1>{title}</h1>
+              {tool && (
+                <span className={"tile " + tool.color}>
+                  <tool.icon />
+                </span>
+              )}
+              <h1 tabIndex={-1}>{title}</h1>
             </div>
             {(settingsError || historyError) && (
               <p role="alert">
@@ -715,14 +873,7 @@ export default function App() {
             {isHome || isCategory ? (
               !searching && (
                 <>
-                  {available.length > 0 && (
-                    <>
-                      <h2>
-                        {files.length ? "Choose a tool" : "Available tools"}
-                      </h2>
-                      {toolCards}
-                    </>
-                  )}
+                  {available.length > 0 && toolCards}
                   {later.length > 0 && (
                     <>
                       <h2>Coming soon</h2>
@@ -747,7 +898,7 @@ export default function App() {
                 </>
               )
             ) : tool?.category === 10 || historyPage ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <Batch
                   page={
                     historyPage
@@ -774,7 +925,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool?.category === 8 ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <Vision
                   key={tool.id}
                   ocr={tool.id === "ocr"}
@@ -796,7 +947,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool?.category === 7 ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <Metadata
                   key={tool.id}
                   clean={tool.id === "metaclean"}
@@ -821,7 +972,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool?.id === "rename" ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <Rename
                   files={files}
                   pick={pick}
@@ -835,7 +986,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool?.category === 5 ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <ArchiveStudio
                   key={tool.id}
                   extract={tool.id === "archiveExtract"}
@@ -860,7 +1011,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool?.category === 0 ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <Editor
                   tool={tool.id}
                   files={files}
@@ -886,7 +1037,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool?.category === 3 ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <PDFStudio
                   openOCR={() => go("ocr")}
                   key={tool.id}
@@ -909,7 +1060,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool?.category === 4 ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <DocumentStudio
                   openOCR={() => go("ocr")}
                   key={tool.id}
@@ -932,7 +1083,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool && tool.category !== 6 ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <Studio
                   key={tool.id}
                   id={tool.id}
@@ -954,7 +1105,7 @@ export default function App() {
                 />
               </Suspense>
             ) : tool ? (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <Controls
                   {...destination}
                   settings={settings}
@@ -974,15 +1125,19 @@ export default function App() {
                   change={change}
                   {...destination}
                 />
-                <Suspense fallback={null}>
+                <Suspense fallback={<Loading />}>
                   <DesktopPreferences />
                   {desktop && <SoftwareUpdates />}
                   {desktop && <Licenses />}
                 </Suspense>
               </>
             ) : (
-              <Suspense fallback={null}>
+              <Suspense fallback={<Loading />}>
                 <Jobs
+                  browse={() => {
+                    setFavoritesOnly(false)
+                    go("Dashboard")
+                  }}
                   fail={fail}
                   review={(draft) => {
                     setRecipe(draft)

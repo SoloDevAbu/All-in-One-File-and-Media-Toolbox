@@ -109,16 +109,22 @@ export default function Studio({
   const file = selected.find((f) => f.path === focus) ?? selected[0]
   return (
     <section className="studio docStudio">
-      {file?.name.toLowerCase().endsWith(".pdf") && (
-        <button className="link" onClick={openOCR}>
-          Scanned PDF? Open Text Recognition
-        </button>
-      )}
       <Workspace
         key={file?.path ?? ""}
         {...{ id, file, busy, selected, submit, destination }}
       >
-        {!files.length ? <DropZone compact pick={pick} /> : null}
+        {file?.name.toLowerCase().endsWith(".pdf") && (
+          <button className="link" onClick={openOCR}>
+            Scanned PDF? Open Text Recognition
+          </button>
+        )}
+        {!files.length ? (
+          <DropZone
+            compact
+            pick={pick}
+            hint={inputs[id].split(" ").join(" · ").toUpperCase()}
+          />
+        ) : null}
         {!!files.length && (
           <Strip
             files={files}

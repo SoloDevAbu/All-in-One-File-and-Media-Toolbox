@@ -24,7 +24,9 @@ function render(s: Snapshot) {
     : s.status || s.name || "Drop files or folders"
   $("#summary").title = $("#summary").textContent || ""
   $("#name").textContent = s.name || "Drop files or folders"
+  $("#name").title = s.name || ""
   $("#detail").textContent = s.detail || "Local processing · Offline"
+  $("#detail").title = s.detail || ""
   $("#pick").dataset.key = s.id ? "clear" : "browse"
   $("#pick").textContent = s.id ? "Clear" : "Browse"
   $("#queue").textContent =
@@ -56,21 +58,23 @@ function render(s: Snapshot) {
   container.replaceChildren()
   function row(label: string, k: string, tag: string) {
     const b = document.createElement("button")
+    b.title = label
     b.dataset.key = k
     const text = document.createElement("span")
     text.textContent = label
     const meta = document.createElement("small")
     meta.textContent = tag
+    if (["inspect", "batch", "rename"].includes(k)) meta.className = "open"
     b.append(text, meta)
     b.disabled = s.running && k.startsWith("run:")
     container.append(b)
   }
   if (s.id && s.detail.startsWith("Archive"))
-    row("Inspect contents", "inspect", "Open ↗")
+    row("Inspect contents", "inspect", "Open")
   if (s.id && s.list.length > 10 && s.detail.includes(" files"))
-    row("Batch Processing", "batch", "Open ↗")
+    row("Batch Processing", "batch", "Open")
   if (s.id && s.detail.includes(" files"))
-    row("Bulk File Renamer", "rename", "Review ↗")
+    row("Bulk File Renamer", "rename", "Review")
   for (const a of s.list) {
     if (!s.id && a.group === "Quick action") continue
     row(
@@ -83,7 +87,7 @@ function render(s: Snapshot) {
     if (a.group === "Favorite" || a.group === "Selected") b.className = "star"
   }
   if (s.id && !container.querySelector('[data-key="batch"]'))
-    row("Batch Processing", "batch", "Open ↗")
+    row("Batch Processing", "batch", "Open")
   if (!container.childElementCount) row("Choose files", "browse", "Browse →")
   container.scrollTop = 0
 }

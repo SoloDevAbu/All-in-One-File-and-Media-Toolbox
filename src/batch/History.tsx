@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react"
-import { FolderOpen, FileSearch, Star, Trash2 } from "lucide-react"
+import {
+  History as HistoryIcon,
+  FolderOpen,
+  FileSearch,
+  Star,
+  Trash2,
+} from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
 import { desktop, fileName, displayPath, size } from "../model"
 import {
@@ -257,30 +263,50 @@ export default function History({
           </article>
         ))}
         {!page.rows.length && (
-          <p className="empty">
-            {query.q || query.status
-              ? "No matching records."
-              : "No processing history yet."}
-          </p>
+          <div className="empty">
+            <HistoryIcon />
+            {query.q || query.status ? (
+              <>
+                <h3>No matching records.</h3>
+                <button
+                  className="secondary"
+                  onClick={() => patch({ q: "", status: "" })}
+                >
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              <>
+                <h3>No processing history yet.</h3>
+                <p>
+                  {limit
+                    ? "Finished jobs will appear here on this device."
+                    : "Change the retention limit to save future jobs."}
+                </p>
+              </>
+            )}
+          </div>
         )}
       </div>
-      <div className="row">
-        <button
-          className="link"
-          disabled={!stack.length}
-          onClick={() => turn(stack.slice(0, -1))}
-        >
-          Previous
-        </button>
-        <small>Page {stack.length + 1}</small>
-        <button
-          className="link"
-          disabled={!page.more}
-          onClick={() => turn([...stack, page.rows.at(-1)!.id])}
-        >
-          Next
-        </button>
-      </div>
+      {(page.more || stack.length > 0) && (
+        <div className="row">
+          <button
+            className="link"
+            disabled={!stack.length}
+            onClick={() => turn(stack.slice(0, -1))}
+          >
+            Previous
+          </button>
+          <small>Page {stack.length + 1}</small>
+          <button
+            className="link"
+            disabled={!page.more}
+            onClick={() => turn([...stack, page.rows.at(-1)!.id])}
+          >
+            Next
+          </button>
+        </div>
+      )}
     </>
   )
 }

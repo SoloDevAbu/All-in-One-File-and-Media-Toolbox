@@ -1,4 +1,16 @@
 import {
+  Activity,
+  ChartNoAxesColumnIncreasing,
+  Combine,
+  Gauge,
+  Headphones,
+  Images,
+  Repeat2,
+  RotateCw,
+  SlidersHorizontal,
+  Split,
+  Volume2,
+  VolumeX,
   ListOrdered,
   Sheet,
   Presentation,
@@ -127,7 +139,7 @@ export const tools = [
     title: "Video Splitter",
     description: "Divide a video into equal segments.",
     category: 1,
-    icon: Scissors,
+    icon: Split,
     color: "blue",
   },
   {
@@ -135,7 +147,7 @@ export const tools = [
     title: "Video Merger",
     description: "Join clips in the selected order.",
     category: 1,
-    icon: Film,
+    icon: Combine,
     color: "blue",
   },
   {
@@ -159,7 +171,7 @@ export const tools = [
     title: "Rotate & Flip Video",
     description: "Turn or mirror a clip.",
     category: 1,
-    icon: Film,
+    icon: RotateCw,
     color: "blue",
   },
   {
@@ -167,7 +179,7 @@ export const tools = [
     title: "Video Speed",
     description: "Slow down or accelerate picture and sound.",
     category: 1,
-    icon: Film,
+    icon: Gauge,
     color: "blue",
   },
   {
@@ -175,7 +187,7 @@ export const tools = [
     title: "Mute Video",
     description: "Remove audio from a video.",
     category: 1,
-    icon: Film,
+    icon: VolumeX,
     color: "blue",
   },
   {
@@ -183,7 +195,7 @@ export const tools = [
     title: "Extract Audio",
     description: "Save a soundtrack or alternate audio track from video.",
     category: 1,
-    icon: Film,
+    icon: Music2,
     color: "blue",
   },
   {
@@ -191,7 +203,7 @@ export const tools = [
     title: "Extract Video Frame",
     description: "Save a PNG frame or thumbnail.",
     category: 1,
-    icon: Film,
+    icon: ImageDown,
     color: "blue",
   },
   {
@@ -199,7 +211,7 @@ export const tools = [
     title: "Video Watermark",
     description: "Overlay text or a local image.",
     category: 1,
-    icon: Film,
+    icon: Stamp,
     color: "blue",
   },
   {
@@ -231,7 +243,7 @@ export const tools = [
     title: "Audio Splitter",
     description: "Divide audio into equal parts.",
     category: 2,
-    icon: Scissors,
+    icon: Split,
     color: "pink",
   },
   {
@@ -239,7 +251,7 @@ export const tools = [
     title: "Audio Merger",
     description: "Join recordings in order.",
     category: 2,
-    icon: AudioLines,
+    icon: Combine,
     color: "pink",
   },
   {
@@ -247,7 +259,7 @@ export const tools = [
     title: "Adjust Volume",
     description: "Boost or attenuate gain in dB.",
     category: 2,
-    icon: AudioLines,
+    icon: Volume2,
     color: "pink",
   },
   {
@@ -255,7 +267,7 @@ export const tools = [
     title: "Normalize Loudness",
     description: "Apply EBU R128 loudness normalization.",
     category: 2,
-    icon: AudioLines,
+    icon: SlidersHorizontal,
     color: "pink",
   },
   {
@@ -263,7 +275,7 @@ export const tools = [
     title: "Audio Fades",
     description: "Fade in and out of a recording.",
     category: 2,
-    icon: AudioLines,
+    icon: ChartNoAxesColumnIncreasing,
     color: "pink",
   },
   {
@@ -271,7 +283,7 @@ export const tools = [
     title: "Audio Speed",
     description: "Change tempo while preserving pitch.",
     category: 2,
-    icon: AudioLines,
+    icon: Gauge,
     color: "pink",
   },
   {
@@ -279,7 +291,7 @@ export const tools = [
     title: "Sample Rate",
     description: "Resample audio to a new frequency.",
     category: 2,
-    icon: AudioLines,
+    icon: Activity,
     color: "pink",
   },
   {
@@ -287,7 +299,7 @@ export const tools = [
     title: "Audio Channels",
     description: "Convert between mono and stereo.",
     category: 2,
-    icon: AudioLines,
+    icon: Headphones,
     color: "pink",
   },
   {
@@ -303,7 +315,7 @@ export const tools = [
     title: "Image Sequence to GIF",
     description: "Animate stills in the selected order.",
     category: 9,
-    icon: WandSparkles,
+    icon: Images,
     color: "purple",
   },
   {
@@ -343,7 +355,7 @@ export const tools = [
     title: "GIF Speed & Loop",
     description: "Change timing and repetitions.",
     category: 9,
-    icon: Clapperboard,
+    icon: Repeat2,
     color: "purple",
   },
   {
@@ -351,7 +363,7 @@ export const tools = [
     title: "Extract GIF Frame",
     description: "Save an animation frame as PNG.",
     category: 9,
-    icon: Clapperboard,
+    icon: ImageDown,
     color: "purple",
   },
   {
@@ -602,8 +614,13 @@ export const upcoming: {
 export const matches = (
   query: string,
   item: { title: string; description?: string; category: number },
-) =>
-  [item.title, item.description, categories[item.category].name]
+) => {
+  const text = [item.title, item.description, categories[item.category].name]
     .join(" ")
     .toLowerCase()
-    .includes(query.trim().toLowerCase())
+  return query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word))
+}

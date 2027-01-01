@@ -216,7 +216,20 @@ export default function Library({
           </article>
         ))}
       </div>
-      {!shown.length && <p className="empty">No matching presets.</p>}
+      {!shown.length && (
+        <div className="empty">
+          <h3>No matching presets.</h3>
+          <button
+            className="secondary"
+            onClick={() => {
+              search("")
+              filter("All")
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
     </>
   )
 }

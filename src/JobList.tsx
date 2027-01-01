@@ -4,7 +4,7 @@ import { reusable } from "./batch/store"
 import { paused, setPaused, totals, moved, failedJobs } from "./jobs"
 import { memo, useRef, useState, useSyncExternalStore } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { Check, Copy, RotateCcw, X } from "lucide-react"
+import { ListVideo, Check, Copy, RotateCcw, X } from "lucide-react"
 import { savings } from "./images/recipe"
 import {
   active,
@@ -171,6 +171,7 @@ function Retry({ job, retry }: { job: Job; retry: (job: Job) => void }) {
       >
         <input
           name="current"
+          aria-label="Current password"
           placeholder="Current password"
           type="password"
           autoComplete="off"
@@ -178,6 +179,7 @@ function Retry({ job, retry }: { job: Job; retry: (job: Job) => void }) {
         {op.edit.mode === "protect" && (
           <input
             name="next"
+            aria-label="New password"
             placeholder="New password"
             type="password"
             autoComplete="new-password"
@@ -199,12 +201,14 @@ function Retry({ job, retry }: { job: Job; retry: (job: Job) => void }) {
   )
 }
 export default function Jobs({
+  browse,
   cancel,
   retry,
   clear,
   review,
   fail,
 }: {
+  browse: () => void
   review: (d: Draft) => void
   fail: (reason: unknown) => void
   cancel: (id: number) => void
@@ -243,7 +247,16 @@ export default function Jobs({
   const done = totals.completed + totals.failed + totals.cancelled
   const speed = totals.duration > 0 ? (done * 1000) / totals.duration : 0
   if (!count && !paused)
-    return <div className="empty">Your queue is empty.</div>
+    return (
+      <div className="empty">
+        <ListVideo />
+        <h2>Your queue is empty.</h2>
+        <p>Start a job to track progress and review results here.</p>
+        <button className="secondary" onClick={browse}>
+          Browse tools
+        </button>
+      </div>
+    )
   return (
     <>
       <>
@@ -382,7 +395,9 @@ export default function Jobs({
                 >
                   <div className="row">
                     <div className="grow">
-                      <strong>{fileName(job.source)}</strong>
+                      <strong title={displayPath(job.source)}>
+                        {fileName(job.source)}
+                      </strong>
                       <small>
                         {op.tool === "workflow"
                           ? "Workflow · " +

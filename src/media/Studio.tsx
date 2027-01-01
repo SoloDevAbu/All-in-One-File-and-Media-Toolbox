@@ -9,9 +9,15 @@ import {
   FolderOutput,
   RotateCcw,
 } from "lucide-react"
+import { tools } from "../catalog"
 import { Button } from "@/components/ui/button"
 import { desktop, size, type Info } from "../model"
-import { DropZone, Destination, type DestinationProps } from "../Workspace"
+import {
+  workspaceKey,
+  DropZone,
+  Destination,
+  type DestinationProps,
+} from "../Workspace"
 import { Strip } from "../images/Editor"
 import { NumberField as Field, Check } from "../images/Inspector"
 import { cropCenter } from "../images/recipe"
@@ -248,6 +254,7 @@ export default function Studio({
   }
   useEffect(() => {
     const key = (ev: KeyboardEvent) => {
+      if (!workspaceKey(ev)) return
       if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
         ev.preventDefault()
         run()
@@ -305,7 +312,7 @@ export default function Studio({
           <section className="studioCard">
             <div className="row sourceLine">
               <div className="grow">
-                <strong>{file.name}</strong>
+                <strong title={file.name}>{file.name}</strong>
                 <small>
                   {size(file.size)}{" "}
                   {meta &&
@@ -353,7 +360,11 @@ export default function Studio({
             )}
           </section>
         ) : (
-          <DropZone compact={false} pick={(folder) => pick(folder, true)} />
+          <DropZone
+            compact
+            hint={tools.find((t) => t.id === id)?.description}
+            pick={(folder) => pick(folder, true)}
+          />
         )}
         {files.length > 0 && (
           <Strip
@@ -377,7 +388,7 @@ export default function Studio({
             </small>
             {paths.slice(0, edit.sequence ? 64 : 16).map((p, i) => (
               <div className="row" key={p}>
-                <span>
+                <span title={p.split(/[\\/]/).pop()}>
                   {i + 1}. {p.split(/[\\/]/).pop()}
                 </span>
                 <button
@@ -397,7 +408,7 @@ export default function Studio({
         )}
       </div>
       <section className="inspector">
-        <nav className="inspectorTabs">
+        <nav className="inspectorTabs" aria-label="Media settings">
           {(Object.keys(tabs) as Tab[])
             .filter((k) => k !== "Audio" || !imageOutput)
             .map((k) => {

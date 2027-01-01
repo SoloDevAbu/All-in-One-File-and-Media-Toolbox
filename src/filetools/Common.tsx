@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { desktop, type Info } from "../model"
 import FilesPanel from "../FilesPanel"
-import { DropZone, type DestinationProps } from "../Workspace"
+import { workspaceKey, DropZone, type DestinationProps } from "../Workspace"
 import "./studio.css"
 export type Inputs = {
   files: (Info & { selected: boolean })[]
@@ -16,6 +16,7 @@ export function Sources(p: Inputs) {
   const pick = (folder: boolean) => p.pick(folder, true)
   useEffect(() => {
     function keys(e: KeyboardEvent) {
+      if (!workspaceKey(e)) return
       if (!e.ctrlKey && !e.metaKey) return
       if (e.key.toLowerCase() === "o") {
         e.preventDefault()

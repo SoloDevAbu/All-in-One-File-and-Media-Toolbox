@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button"
 import {
   Destination,
   Thumbnail,
+  workspaceKey,
   DropZone,
   type DestinationProps,
 } from "../Workspace"
@@ -90,6 +91,10 @@ export function Strip({
         <input
           type="checkbox"
           aria-label="Select all"
+          ref={(input) => {
+            if (input)
+              input.indeterminate = selected > 0 && selected < files.length
+          }}
           onChange={() => toggle()}
           checked={files.length === selected}
         />
@@ -139,6 +144,7 @@ export function Strip({
                   onChange={() => toggle(f.path)}
                 />
                 <button
+                  aria-pressed={focus === f.path}
                   title={"Preview " + f.name}
                   onClick={() => onFocus(f.path)}
                 >
@@ -295,6 +301,7 @@ export default function Editor({
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (!workspaceKey(e)) return
       if (!(e.ctrlKey || e.metaKey)) return
       if (e.key === "Enter") {
         e.preventDefault()
