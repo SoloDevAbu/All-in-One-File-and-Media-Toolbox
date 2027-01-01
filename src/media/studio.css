@@ -195,11 +195,16 @@
 }
 .join {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
   max-height: 300px;
   overflow: auto;
 }
+.join .row {
+  flex-wrap: nowrap;
+}
 .join span {
+  min-width: 0;
   flex: 1;
 }
 .mediaStudio .inspectorBody {

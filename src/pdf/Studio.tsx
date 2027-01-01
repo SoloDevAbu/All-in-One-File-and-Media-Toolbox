@@ -13,6 +13,7 @@ import { desktop, size } from "../model"
 import { Strip } from "../images/Editor"
 import {
   Thumbnail,
+  workspaceKey,
   DropZone,
   Destination,
   type DestinationProps,
@@ -205,6 +206,7 @@ export default function Studio({
   }
   useEffect(() => {
     function shortcut(ev: KeyboardEvent) {
+      if (!workspaceKey(ev)) return
       if ((ev.target as Element)?.closest("input,select,textarea")) return
       const mod = ev.ctrlKey || ev.metaKey
       const k = ev.key.toLowerCase()
@@ -262,7 +264,17 @@ export default function Studio({
     <section className="studio pdfStudio">
       <div className="desk">
         {!files.length ? (
-          <DropZone compact pick={pick} />
+          <DropZone
+            compact
+            pick={pick}
+            hint={
+              photosOnly
+                ? "Choose JPG, WebP or PNG images."
+                : combine
+                  ? "Choose up to 128 PDF documents."
+                  : "Choose a PDF document to get started."
+            }
+          />
         ) : !file ? (
           <div className="studioCard pdfEmpty">
             Select {photosOnly ? "a JPG, WebP or PNG image" : "a PDF document"}{" "}

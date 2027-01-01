@@ -3,33 +3,44 @@ import { preview } from "./previews"
 import {
   File,
   FolderOpen,
-  Image,
-  Music,
   Plus,
   Upload,
-  Video,
+  Sun,
+  Moon,
+  Monitor,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import {
-  desktop,
-  displayPath,
-  type Info,
-  type Settings,
-  themes,
-} from "./model"
+import { desktop, displayPath, type Info, type Settings, themes } from "./model"
+
+// A draft can stay mounted behind global search. Its window listeners must
+// never process shortcuts meant for the shell or a search result.
+export function workspaceKey(event: KeyboardEvent) {
+  if (event.isComposing || event.defaultPrevented) return false
+  const target = event.target
+  if (!(target instanceof Element) || target === document.body)
+    return !document.querySelector(".searchResults")
+  return !target.closest("header, aside, .searchResults, .content[hidden]")
+}
 
 export function DropZone({
   pick,
   compact,
+  hint,
 }: {
   pick: (folder: boolean) => void
   compact: boolean
+  hint?: string
 }) {
   return (
     <div className={"drop " + (compact ? "compact" : "")}>
-      <div>
+      <div className="dropCopy">
+        {compact && (
+          <span className="uploadMark">
+            <Upload />
+          </span>
+        )}
         <h2>Drop files here</h2>
-        <p>Choose one or more files to get started.</p>
+        <p>{hint ?? "Select files or a folder from your device."}</p>
         <div className="actions">
           <Button onClick={() => pick(false)}>
             <Plus />
@@ -41,29 +52,6 @@ export function DropZone({
           </button>
         </div>
       </div>
-      {!compact && (
-        <div className="illustration" aria-hidden>
-          <i className="orbit" />
-          <i className="orbit second" />
-          <i className="star">✦</i>
-          <i className="star two">✦</i>
-          <i className="star three">✦</i>
-          <div className="folder">
-            <div className="paper song">
-              <Music />
-            </div>
-            <div className="paper movie">
-              <Video />
-            </div>
-            <div className="paper photo">
-              <Image />
-            </div>
-            <div className="front">
-              <Upload />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -118,19 +106,24 @@ export function Preferences({
   ...props
 }: DestinationProps & { settings: Settings; change: (s: Settings) => void }) {
   return (
-    <div className="panel settings">
+    <section className="panel settings">
+      <h2>General</h2>
       <div className="row">
         <strong>Theme</strong>
         <div className="segments push">
-          {themes.map((t) => (
-            <button
-              key={t}
-              aria-pressed={settings.theme === t}
-              onClick={() => change({ ...settings, theme: t })}
-            >
-              {t}
-            </button>
-          ))}
+          {themes.map((t) => {
+            const Icon = { Light: Sun, Dark: Moon, System: Monitor }[t]
+            return (
+              <button
+                key={t}
+                aria-pressed={settings.theme === t}
+                onClick={() => change({ ...settings, theme: t })}
+              >
+                <Icon />
+                {t}
+              </button>
+            )
+          })}
         </div>
       </div>
       <Destination {...props} />
@@ -180,6 +173,6 @@ export function Preferences({
         />
       </label>
       {!desktop && <p>Output folder selection requires the desktop app.</p>}
-    </div>
+    </section>
   )
 }

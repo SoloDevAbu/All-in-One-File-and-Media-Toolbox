@@ -38,7 +38,7 @@ test("bundled dashboard and file selection work offline", async ({
   await page.getByTitle("Audio Tools").click()
   await page.getByTitle("Clear filter").click()
   await expect(page.getByText("Audio Converter")).toBeVisible()
-  await page.getByTitle("PDF Tools").click()
+  await page.getByTitle("PDF Tools", { exact: true }).click()
   await expect(page.getByText("Merge PDFs")).toBeVisible()
   await page.getByTitle("Document Tools").click()
   await expect(
@@ -235,7 +235,7 @@ test("PDF workspaces and settings remain accessible offline", async ({
   page,
 }) => {
   await page.goto("/")
-  await page.getByTitle("PDF Tools").click()
+  await page.getByTitle("PDF Tools", { exact: true }).click()
   await expect(page.locator(".cards .card")).toHaveCount(15)
   await page.getByText("Compress PDF", { exact: true }).click()
   const preset = page.getByLabel("Compression preset")
@@ -254,10 +254,10 @@ test("PDF workspaces and settings remain accessible offline", async ({
   await page.getByText("Watermark PDF", { exact: true }).click()
   await page.getByLabel("Text watermark").fill("Internal")
   await page.getByLabel("Number pages").check()
-  await page.getByTitle("PDF Tools").click()
+  await page.getByTitle("PDF Tools", { exact: true }).click()
   await page.getByText("Protect PDF", { exact: true }).click()
   await page.getByLabel("New password").fill("local-example")
-  await page.getByTitle("PDF Tools").click()
+  await page.getByTitle("PDF Tools", { exact: true }).click()
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     "local-example",
   )

@@ -413,7 +413,10 @@ function Builder(p: Props) {
         Stop remaining jobs on error
       </label>
       <div className="flowCheck">
-        <strong>Preflight · {recipe.steps.length} steps</strong>
+        <strong>
+          Preflight · {recipe.steps.length}{" "}
+          {recipe.steps.length === 1 ? "step" : "steps"}
+        </strong>
         <small>
           {issue ||
             (!desktop
@@ -484,8 +487,11 @@ function Builder(p: Props) {
       <div className="row flowReady">
         <div className="grow">
           <strong>
-            {selected.length} inputs ·{" "}
-            {group ? "grouped output" : recipe.steps.length + " steps"}
+            {selected.length} {selected.length === 1 ? "input" : "inputs"} ·{" "}
+            {group
+              ? "grouped output"
+              : recipe.steps.length +
+                (recipe.steps.length === 1 ? " step" : " steps")}
           </strong>
           <small title={issue}>
             {issue || "Output name · " + example + " · no overwrite"}

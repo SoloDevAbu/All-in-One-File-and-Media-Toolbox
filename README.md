@@ -6,6 +6,8 @@ See [release preparation](RELEASE.md), [optional updates](UPDATES.md), [distribu
 
 ## Use the desktop app
 
+Use Ctrl+K or ⌘K to search across tools. Down focuses the first match, Enter opens it, and Escape returns to the current draft. Star tools for quick access from **Favorites** on the dashboard. The grid or list choice and starred tool IDs stay on this device. See the [Phase 8.5 UI review](docs/ui-audit.md) for navigation and accessibility checks.
+
 Drop files, browse for files or add a folder (up to 16,384 regular files, including subfolders in dropped folders and in the file, image and media workspaces). Select the files to process, open a tool and start a batch. Search by tool name, category or format with Ctrl+K or Command+K.
 
 - **[Automation](docs/automation.md)** opens Batch Processing, Workflow Builder and Preset Library. Press Ctrl/Command + Shift + B to filter a selection, configure up to 12 operations and preview compatibility. Ctrl/Command + Shift + Q opens the global queue. A batch can create renamed copies. The separate rename workspace requires confirmation for in-place changes.

@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 screens = Path("test-results/native-images")
@@ -21,6 +22,9 @@ with subprocess.Popen(
             continue
         name = json.loads(line[5:]).get("capture")
         if name in expected:
+            # WebKit may report a decoded image before Xvfb paints the frame.
+            # Sample midway through the driver's 950 ms hold on this screen.
+            time.sleep(0.5)
             subprocess.run(
                 [
                     "import",
