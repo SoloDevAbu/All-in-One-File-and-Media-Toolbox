@@ -170,6 +170,7 @@ export default function App() {
   const historyError = useSyncExternalStore(subscribe, jobError)
   const [discovering, setDiscovering] = useState(false)
   const generation = useRef(0)
+  const releases = useRef(new Set<Promise<void>>())
   const [settings, change, settingsError] = useLocal(
     "settings.v1",
     defaults,
@@ -457,15 +458,29 @@ export default function App() {
       clearPreviews()
     } else releasePreview(path)
     setFiles((old) => (path ? old.filter((f) => f.path !== path) : []))
-    if (desktop) invoke("release_inputs", { path: path ?? null }).catch(fail)
+    if (desktop) {
+      const pending = releases.current
+      const release = invoke<void>("release_inputs", {
+        path: path ?? null,
+      }).catch(fail)
+      pending.add(release)
+      void release.then(() => pending.delete(release))
+    }
   }
-  function pick(isFolder: boolean, recursive = false) {
-    if (desktop) prepareList()
-    if (desktop)
-      invoke<boolean>("choose_inputs", { folder: isFolder, recursive })
-        .then((found) => found && void discover())
-        .catch(fail)
-    else (isFolder ? folder : browse).current?.click()
+  async function pick(isFolder: boolean, recursive = false) {
+    if (!desktop) return (isFolder ? folder : browse).current?.click()
+    prepareList()
+    try {
+      // Native cleanup runs on a worker and can reset discovery. Let the UI
+      // clear immediately, but never register a new picker result ahead of it.
+      if (releases.current.size) await Promise.all(releases.current)
+      if (
+        await invoke<boolean>("choose_inputs", { folder: isFolder, recursive })
+      )
+        await discover()
+    } catch (e) {
+      fail(e)
+    }
   }
   const destination = {
     directory,

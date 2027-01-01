@@ -14,7 +14,7 @@ The starting point was merged Phase 8.4 (`9e270a2`). The scope includes the 67 c
 | Surface | Findings and changes |
 | --- | --- |
 | Shell and catalog | Uneven card baselines, hidden lower categories, repeated media icons and low contrast in the category label and shortcut badge. Aligned grid and list, counts, distinct operation icons, clearer active and focus states, responsive navigation and an original local folder illustration. |
-| File selection, information and checksums (2) | Unified picker and drop targets, space before the controls, wrapping output preferences, and consistent disabled actions. File lists stay virtualized. |
+| File selection, information and checksums (2) | Unified picker and drop targets, space before the controls, wrapping output preferences, and consistent disabled actions. File lists stay virtualized. Clear and reselect now waits for outstanding native input releases before the next picker can register files. |
 | Images (4) | Added mixed-state selection, current preview state, more visible focus inside the thumbnail strip and a clearer separation between source requirements, settings and export. |
 | Video (13), audio (11) and GIF (8) | Artwork obscured the picker in 31 layouts. Generic navigation styles could clip the inspector labels. Replaced the artwork in editors with an upload target and a tool-specific hint, scoped sidebar styles, and reserved space for tabs and export. Long names can no longer push reorder buttons offscreen. |
 | PDF (15) and documents (4) | Added input guidance for PDF, image and Office sources. Moved the OCR shortcut inside the preview column so it cannot take the position of a workspace panel. Protected editor shortcuts while global search is active. |

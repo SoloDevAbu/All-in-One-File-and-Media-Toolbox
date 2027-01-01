@@ -225,3 +225,58 @@ test("long media names keep ordering and mixed selection controls reachable", as
     indeterminate: true,
   })
 })
+
+test("clearing a native selection cannot erase the next picker result", async ({
+  page,
+}) => {
+  // Model the blocking worker finishing a release after the UI has already
+  // returned to its empty state. The native smoke driver takes this path too.
+  await page.addInitScript(() => {
+    let pending: (() => void) | undefined
+    let count = 0
+    let overlap = false
+    Object.assign(window, {
+      isTauri: true,
+      finishRelease: () => {
+        pending?.()
+        pending = undefined
+      },
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string) => {
+          if (command === "release_inputs")
+            return new Promise<void>((resolve) => {
+              pending = resolve
+            })
+          if (command === "choose_inputs") {
+            overlap ||= !!pending
+            count++
+            return true
+          }
+          if (command === "read_inputs") {
+            const name = overlap ? "cleanup-race.txt" : "file-" + count + ".txt"
+            return {
+              files: [
+                { name, path: name, image: false, size: 1, format: "txt" },
+              ],
+              errors: [],
+              more: false,
+            }
+          }
+          return null
+        },
+      },
+    })
+  })
+  await page.goto("/")
+  const browse = page.getByText("Browse files")
+  await browse.click()
+  await expect(page.getByText("file-1.txt")).toBeVisible()
+  await page.getByText("Clear all").click()
+  await browse.click()
+  await page.evaluate(() =>
+    (window as unknown as { finishRelease: () => void }).finishRelease(),
+  )
+  await expect(page.getByText("file-2.txt")).toBeVisible()
+  await expect(page.getByText("1 of 1 selected")).toBeVisible()
+})
